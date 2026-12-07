@@ -84,7 +84,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .error-msg{color:var(--danger);font-size:13px;margin-top:12px;min-height:18px;text-align:center;opacity:0;transition:opacity .3s}
 .error-msg.show{opacity:1}
 
-/* ============ DASHBOARD ============ */
 #dashboard-screen{padding:0}
 .top-bar{display:flex;align-items:center;gap:12px;padding:calc(max(14px,env(safe-area-inset-top)) + 4px) 18px 14px;background:linear-gradient(180deg,rgba(10,14,26,.94),rgba(10,14,26,.65));backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid var(--glass-border);z-index:10;flex-shrink:0}
 .top-avatar{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,rgba(0,229,160,.25),rgba(56,189,248,.2));border:1px solid var(--glass-border-strong);display:grid;place-items:center;flex-shrink:0}
@@ -122,7 +121,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .chat-item-body{flex:1;min-width:0}
 .chat-item-name{font-size:14.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-item-preview{font-size:12px;color:var(--text-dim);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
-.chat-item-preview svg{width:12px;height:12px;flex-shrink:0}
 .chat-item-meta{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0}
 .chat-item-time{font-size:10.5px;color:var(--text-faint)}
 .status-pill{font-size:9.5px;padding:2px 8px;border-radius:8px;font-weight:600;letter-spacing:.3px}
@@ -130,7 +128,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .status-pill.used{background:rgba(56,189,248,.12);color:var(--accent-2);border:1px solid rgba(56,189,248,.25)}
 .status-pill.expired{background:rgba(255,85,119,.12);color:var(--danger);border:1px solid rgba(255,85,119,.25)}
 
-/* ============ CHAT VIEW ============ */
 #chat-screen{padding:0}
 .chat-header{display:flex;align-items:center;gap:10px;padding:calc(max(14px,env(safe-area-inset-top)) + 4px) 14px 12px;background:linear-gradient(180deg,rgba(10,14,26,.94),rgba(10,14,26,.65));backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid var(--glass-border);z-index:10;flex-shrink:0}
 .chat-header-info{flex:1;min-width:0}
@@ -152,7 +149,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .msg.admin .msg-time{justify-content:flex-start;flex-direction:row-reverse}
 .seen-icon{width:13px;height:13px;opacity:.5;transition:opacity .3s,color .3s}
 .seen-icon.seen{opacity:1;color:var(--accent);filter:drop-shadow(0 0 4px var(--accent-glow))}
-.msg .del-btn{position:absolute;top:-8px;left:-8px;width:24px;height:24px;border-radius:50%;background:var(--danger);display:none;place-items:center;box-shadow:0 2px 8px rgba(255,85,119,.4);transition:transform .15s}
+.msg .del-btn{position:absolute;top:-8px;left:-8px;width:24px;height:24px;border-radius:50%;background:var(--danger);display:none;place-items:center;box-shadow:0 2px 8px rgba(255,85,119,.4);transition:transform .15s;z-index:2}
 .msg .del-btn svg{width:12px;height:12px;color:#fff}
 .msg:hover .del-btn{display:grid}
 .msg.touch .del-btn{display:grid;opacity:.9}
@@ -181,7 +178,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .send-btn:active{transform:scale(.9)}
 .send-btn:disabled{filter:grayscale(.5) brightness(.7);box-shadow:none}
 
-/* ============ MODAL ============ */
 .modal-overlay{position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:20px;opacity:0;transition:opacity .3s}
 .modal-overlay.show{display:flex;opacity:1}
 .modal{width:100%;max-width:420px;background:var(--glass-strong);border:1px solid var(--glass-border-strong);border-radius:var(--r-lg);backdrop-filter:blur(28px) saturate(150%);-webkit-backdrop-filter:blur(28px) saturate(150%);padding:24px 20px;box-shadow:var(--shadow-lg);animation:modalIn .35s var(--ease-spring);max-height:90vh;overflow-y:auto;scrollbar-width:thin}
@@ -197,7 +193,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .modal-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px;background:rgba(0,0,0,.25);border:1px solid var(--glass-border);border-radius:12px}
 .modal-toggle-label{font-size:13px;font-weight:500;color:var(--text);flex:1}
 .modal-toggle-desc{font-size:11px;color:var(--text-dim);margin-top:3px;line-height:1.4}
-.toggle{position:relative;width:44px;height:26px;flex-shrink:0}
+.toggle{position:relative;width:44px;height:26px;flex-shrink:0;display:block}
 .toggle input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;z-index:2;margin:0}
 .toggle-track{position:absolute;inset:0;background:rgba(120,180,255,.15);border-radius:13px;transition:background .25s}
 .toggle-thumb{position:absolute;top:3px;right:3px;width:20px;height:20px;background:#fff;border-radius:50%;transition:transform .25s var(--ease-spring);box-shadow:0 2px 6px rgba(0,0,0,.3)}
@@ -216,7 +212,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .copy-btn:active{transform:scale(.97)}
 .copy-btn svg{width:15px;height:15px}
 
-/* ============ SETTINGS SHEET ============ */
 .sheet-overlay{position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .3s}
 .sheet-overlay.show{display:flex;opacity:1}
 .sheet{width:100%;max-width:520px;background:var(--glass-strong);border-top:1px solid var(--glass-border-strong);border-radius:24px 24px 0 0;backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);padding:8px 0 calc(20px + env(safe-area-inset-bottom));box-shadow:0 -20px 60px rgba(0,0,0,.6);animation:sheetIn .4s var(--ease-out);max-height:80vh;overflow-y:auto}
@@ -229,7 +224,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .sheet-item.danger svg,.sheet-item.danger .sheet-item-label{color:var(--danger)}
 .sheet-item-label{flex:1;font-size:14px;color:var(--text)}
 
-/* ============ TOAST ============ */
 #toast-container{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:50%;transform:translateX(-50%);z-index:1000;display:flex;flex-direction:column;gap:8px;pointer-events:none;width:calc(100% - 40px);max-width:400px}
 .toast{background:var(--glass-strong);border:1px solid var(--glass-border-strong);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-radius:var(--r-md);padding:12px 16px;font-size:13.5px;color:var(--text);box-shadow:var(--shadow-lg);display:flex;align-items:center;gap:10px;animation:toastIn .4s var(--ease-spring);pointer-events:auto}
 .toast.error{border-color:rgba(255,85,119,.4)}
@@ -265,7 +259,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 
 <div id="app">
 
-  <!-- ========== LOGIN ========== -->
   <section id="login-screen" class="screen active">
     <div class="logo-wrap">
       <div class="logo">
@@ -296,7 +289,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     </div>
   </section>
 
-  <!-- ========== DASHBOARD ========== -->
   <section id="dashboard-screen" class="screen">
     <div class="top-bar">
       <div class="top-avatar">
@@ -337,7 +329,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     </div>
   </section>
 
-  <!-- ========== CHAT VIEW ========== -->
   <section id="chat-screen" class="screen">
     <div class="chat-header">
       <button class="icon-btn" id="back-btn">
@@ -378,7 +369,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   </section>
 </div>
 
-<!-- Modals -->
 <div class="modal-overlay" id="create-modal">
   <div class="modal">
     <div class="modal-title">إنشاء حساب جديد</div>
@@ -521,7 +511,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
 import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
+  getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged,
+  setPersistence, browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
@@ -547,7 +538,8 @@ const db = getFirestore(app);
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: 'select_account' });
 
-/* ============ CRYPTO ============ */
+try { await setPersistence(auth, browserLocalPersistence); } catch(e){}
+
 const Crypto = (() => {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
@@ -587,7 +579,6 @@ const Crypto = (() => {
   return { deriveKey, encrypt, decrypt, sha256, randomBytes, randomString, b64 };
 })();
 
-/* ============ UI HELPERS ============ */
 const UI = (() => {
   const $ = s => document.querySelector(s);
   function toast(msg, type='info', duration=3200){
@@ -638,7 +629,6 @@ const UI = (() => {
   return { $, toast, ripple, showScreen, showLoader, hideLoader, timeStr, timeAgo };
 })();
 
-/* ============ PARTICLES ============ */
 const Particles = (() => {
   const canvas = document.getElementById('particles-canvas');
   const ctx = canvas.getContext('2d');
@@ -674,7 +664,6 @@ const Particles = (() => {
   return { burst, dissolve };
 })();
 
-/* ============ BG CANVAS ============ */
 (() => {
   const canvas = document.getElementById('bg-canvas');
   const ctx = canvas.getContext('2d');
@@ -689,12 +678,9 @@ const Particles = (() => {
   function loop(){
     ctx.clearRect(0,0,innerWidth,innerHeight);
     nodes.forEach(n=>{n.x+=n.vx;n.y+=n.vy;if(n.x<0||n.x>innerWidth)n.vx*=-1;if(n.y<0||n.y>innerHeight)n.vy*=-1});
-    for(let i=0;i<nodes.length;i++){
-      for(let j=i+1;j<nodes.length;j++){
-        const dx=nodes[i].x-nodes[j].x,dy=nodes[i].y-nodes[j].y;
-        const d=Math.hypot(dx,dy);
-        if(d<140){ctx.strokeStyle=`rgba(0,229,160,${(1-d/140)*.15})`;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(nodes[i].x,nodes[i].y);ctx.lineTo(nodes[j].x,nodes[j].y);ctx.stroke();}
-      }
+    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+      const dx=nodes[i].x-nodes[j].x,dy=nodes[i].y-nodes[j].y,d=Math.hypot(dx,dy);
+      if(d<140){ctx.strokeStyle=`rgba(0,229,160,${(1-d/140)*.15})`;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(nodes[i].x,nodes[i].y);ctx.lineTo(nodes[j].x,nodes[j].y);ctx.stroke();}
     }
     nodes.forEach(n=>{ctx.fillStyle='rgba(0,229,160,.5)';ctx.beginPath();ctx.arc(n.x,n.y,1.5,0,Math.PI*2);ctx.fill()});
     requestAnimationFrame(loop);
@@ -702,22 +688,20 @@ const Particles = (() => {
   loop();
 })();
 
-/* ============ STATE ============ */
 const State = {
   admin: null,
   chats: [],
   currentChatId: null,
   currentChat: null,
   keys: new Map(),
+  plainCodes: new Map(),
   unsubChats: null,
   unsubMessages: null,
   unsubChatMeta: null,
   renderedIds: new Set(),
-  sending: false,
-  pendingRename: null
+  sending: false
 };
 
-/* ============ ELEMENTS ============ */
 const els = {
   googleBtn: document.getElementById('google-login-btn'),
   loginError: document.getElementById('login-error'),
@@ -729,7 +713,6 @@ const els = {
   settingsBtn: document.getElementById('settings-btn'),
   backBtn: document.getElementById('back-btn'),
   chatTitle: document.getElementById('chat-title'),
-  chatStatusText: document.getElementById('chat-status-text'),
   chatSettingsBtn: document.getElementById('chat-settings-btn'),
   messagesWrap: document.getElementById('messages-wrap'),
   emptyChat: document.getElementById('empty-chat'),
@@ -759,6 +742,27 @@ const els = {
   settingsSheet: document.getElementById('settings-sheet'),
   sheetLogout: document.getElementById('sheet-logout')
 };
+
+/* ============ SESSION STORAGE ============ */
+function saveChatKeys(){
+  const obj = {};
+  State.plainCodes.forEach((val, key)=>{ obj[key] = val; });
+  try { localStorage.setItem('enigma_admin_codes', JSON.stringify(obj)); } catch(e){}
+}
+function loadChatKeys(){
+  try {
+    const raw = localStorage.getItem('enigma_admin_codes');
+    if(!raw) return;
+    const obj = JSON.parse(raw);
+    Object.keys(obj).forEach(k => State.plainCodes.set(k, obj[k]));
+  } catch(e){}
+}
+function removeChatKey(chatId){
+  State.plainCodes.delete(chatId);
+  State.keys.delete(chatId);
+  saveChatKeys();
+}
+loadChatKeys();
 
 /* ============ AUTH ============ */
 els.googleBtn.addEventListener('click', async ()=>{
@@ -790,16 +794,19 @@ onAuthStateChanged(auth, async (user)=>{
     State.chats = [];
     if(State.unsubChats) State.unsubChats();
     UI.showScreen('login-screen');
+    UI.hideLoader();
   }
 });
 
-/* ============ CHATS LIST ============ */
+/* ============ CHATS ============ */
 function subscribeToChats(){
   if(State.unsubChats) State.unsubChats();
   const q = query(collection(db,'chats'), orderBy('createdAt','desc'));
   State.unsubChats = onSnapshot(q, snap=>{
     State.chats = snap.docs.map(d=>({ id: d.id, ...d.data() }));
     renderChatList();
+  }, err => {
+    console.error('chats snapshot error', err);
   });
 }
 
@@ -833,7 +840,7 @@ function renderChatList(){
       </div>
       <div class="chat-item-body">
         <div class="chat-item-name">${escapeHtml(name)}</div>
-        <div class="chat-item-preview">${statusPill}<span style="opacity:.6">${chat.lastMessageAt ? 'رسائل متاحة' : 'لا رسائل'}</span></div>
+        <div class="chat-item-preview">${statusPill}</div>
       </div>
       <div class="chat-item-meta">
         <div class="chat-item-time">${chat.lastMessageAt ? UI.timeAgo(chat.lastMessageAt) : UI.timeAgo(chat.createdAt)}</div>
@@ -861,30 +868,20 @@ async function openChat(chatId){
   els.messagesWrap.querySelectorAll('.msg').forEach(el=>el.remove());
   State.renderedIds.clear();
   UI.showScreen('chat-screen');
-  UI.showLoader('جاري فك التشفير');
-  try {
-    const key = await getChatKey(chat);
-    State.keys.set(chatId, key);
-    UI.hideLoader();
-    subscribeToMessages(chatId);
-    subscribeToChatMeta(chatId);
-    setTimeout(()=>els.composer.focus(), 300);
-  } catch(e){
-    UI.hideLoader();
-    UI.toast('فشل فتح المحادثة', 'error');
+  
+  // Derive key if we have plain code
+  const code = State.plainCodes.get(chatId);
+  if(code && chat.serverSecret && chat.codeSalt){
+    try {
+      const secret = code + ':' + chat.serverSecret;
+      const key = await Crypto.deriveKey(secret, chat.codeSalt);
+      State.keys.set(chatId, key);
+    } catch(e){ console.error('key derive fail', e); }
   }
-}
-
-async function getChatKey(chat){
-  if(State.keys.has(chat.id)) return State.keys.get(chat.id);
-  const codePlain = chat._plainCode;
-  if(!codePlain){
-    throw new Error('لا يمكن استرجاع المفتاح');
-  }
-  const secret = codePlain + ':' + chat.serverSecret;
-  const key = await Crypto.deriveKey(secret, chat.codeSalt);
-  State.keys.set(chat.id, key);
-  return key;
+  
+  subscribeToMessages(chatId);
+  subscribeToChatMeta(chatId);
+  setTimeout(()=>els.composer.focus(), 300);
 }
 
 function subscribeToChatMeta(chatId){
@@ -902,6 +899,10 @@ function subscribeToMessages(chatId){
   if(State.unsubMessages) State.unsubMessages();
   const q = query(collection(db,'chats',chatId,'messages'), orderBy('sentAt','asc'));
   State.unsubMessages = onSnapshot(q, snap=>{
+    // Full re-render on first load, incremental after
+    if(snap.metadata.hasPendingWrites === false && snap.docs.length === 0){
+      // empty
+    }
     snap.docChanges().forEach(change=>{
       if(change.type === 'added'){
         const id = change.doc.id;
@@ -922,6 +923,8 @@ function subscribeToMessages(chatId){
     });
     updateEmptyChat();
     scrollToBottom();
+  }, err => {
+    console.error('messages snapshot error', err);
   });
 }
 
@@ -934,7 +937,7 @@ async function renderMessage(id, data, animate){
   const key = State.keys.get(State.currentChatId);
   try {
     if(key) text = await Crypto.decrypt(key, data.ciphertext, data.iv, data.tag);
-    else text = '[لا يمكن فك التشفير]';
+    else text = '[لا يمكن فك التشفير - مفتاح غير متاح]';
   } catch(e){ text = '[فشل فك التشفير]'; }
   const time = UI.timeStr(data.sentAt);
   let seenHTML = '';
@@ -952,8 +955,7 @@ async function renderMessage(id, data, animate){
   `;
   if(animate) div.classList.add('enter');
   wrap.insertBefore(div, els.typingBubble);
-  const delBtn = div.querySelector('.del-btn');
-  delBtn.addEventListener('click', (e)=>{ e.stopPropagation(); deleteMessage(id); });
+  div.querySelector('.del-btn').addEventListener('click', (e)=>{ e.stopPropagation(); deleteMessage(id); });
   let touchTimer;
   div.addEventListener('touchstart', ()=>{ touchTimer = setTimeout(()=>div.classList.add('touch'), 400); }, {passive:true});
   div.addEventListener('touchend', ()=>{ clearTimeout(touchTimer); setTimeout(()=>div.classList.remove('touch'), 2000); }, {passive:true});
@@ -973,7 +975,7 @@ function updateEmptyChat(){
 }
 function scrollToBottom(){ els.messagesWrap.scrollTo({ top: els.messagesWrap.scrollHeight, behavior: 'smooth' }); }
 
-/* ============ SENDING ============ */
+/* ============ SEND ============ */
 els.composer.addEventListener('input', ()=>{
   els.sendBtn.disabled = !els.composer.value.trim() || State.sending;
   els.composer.style.height = 'auto';
@@ -1007,6 +1009,7 @@ async function handleSend(){
     const rect = els.sendBtn.getBoundingClientRect();
     Particles.burst(rect.left + rect.width/2, rect.top + rect.height/2, '#38bdf8', 24);
   } catch(e){
+    console.error(e);
     UI.toast('فشل الإرسال', 'error');
     els.composer.value = text;
   } finally {
@@ -1026,7 +1029,7 @@ els.backBtn.addEventListener('click', ()=>{
   UI.showScreen('dashboard-screen');
 });
 
-/* ============ CREATE CHAT ============ */
+/* ============ CREATE ============ */
 function openCreateModal(){
   els.newName.value = '';
   els.newDuration.value = '24';
@@ -1066,9 +1069,11 @@ els.confirmCreate.addEventListener('click', async ()=>{
       lastMessageAt: null
     };
     const chatRef = await addDoc(collection(db,'chats'), chatData);
-
-    State.keys.set(chatRef.id, await Crypto.deriveKey(code + ':' + serverSecret, saltB64));
-
+    State.plainCodes.set(chatRef.id, code);
+    saveChatKeys();
+    const secret = code + ':' + serverSecret;
+    State.keys.set(chatRef.id, await Crypto.deriveKey(secret, saltB64));
+    
     els.createModal.classList.remove('show');
     els.generatedCode.textContent = code;
     els.codeExpiryHint.textContent = expiresAt
@@ -1094,7 +1099,7 @@ els.copyCodeBtn.addEventListener('click', async ()=>{
 els.closeCodeModal.addEventListener('click', ()=>{ els.codeModal.classList.remove('show'); });
 els.codeModal.addEventListener('click', (e)=>{ if(e.target === els.codeModal) els.codeModal.classList.remove('show'); });
 
-/* ============ CHAT SETTINGS SHEET ============ */
+/* ============ CHAT SETTINGS ============ */
 els.chatSettingsBtn.addEventListener('click', ()=>{ els.chatSettingsSheet.classList.add('show'); });
 els.chatSettingsSheet.addEventListener('click', (e)=>{ if(e.target === els.chatSettingsSheet) els.chatSettingsSheet.classList.remove('show'); });
 
@@ -1136,12 +1141,14 @@ els.sheetDeleteChat.addEventListener('click', async ()=>{
   els.chatSettingsSheet.classList.remove('show');
   if(!State.currentChatId) return;
   if(!confirm('هل أنت متأكد من حذف المحادثة بالكامل مع كل رسائلها؟')) return;
+  const chatIdToDelete = State.currentChatId;
   try {
-    const msgsSnap = await getDocs(collection(db,'chats',State.currentChatId,'messages'));
+    const msgsSnap = await getDocs(collection(db,'chats',chatIdToDelete,'messages'));
     const batch = writeBatch(db);
     msgsSnap.forEach(d=>batch.delete(d.ref));
-    batch.delete(doc(db,'chats',State.currentChatId));
+    batch.delete(doc(db,'chats',chatIdToDelete));
     await batch.commit();
+    removeChatKey(chatIdToDelete);
     if(State.unsubMessages) State.unsubMessages();
     if(State.unsubChatMeta) State.unsubChatMeta();
     State.currentChatId = null;
@@ -1149,10 +1156,10 @@ els.sheetDeleteChat.addEventListener('click', async ()=>{
     State.renderedIds.clear();
     UI.showScreen('dashboard-screen');
     UI.toast('تم حذف المحادثة', 'success');
-  } catch(e){ UI.toast('فشل الحذف', 'error'); }
+  } catch(e){ console.error(e); UI.toast('فشل الحذف', 'error'); }
 });
 
-/* ============ SETTINGS SHEET ============ */
+/* ============ SETTINGS ============ */
 els.settingsBtn.addEventListener('click', ()=>{ els.settingsSheet.classList.add('show'); });
 els.settingsSheet.addEventListener('click', (e)=>{ if(e.target === els.settingsSheet) els.settingsSheet.classList.remove('show'); });
 els.sheetLogout.addEventListener('click', async ()=>{
@@ -1170,9 +1177,9 @@ window.addEventListener('blur', ()=>{ document.getElementById('app').classList.a
 window.addEventListener('focus', ()=>{ setTimeout(()=>document.getElementById('app').classList.remove('blurred'), 100); });
 document.addEventListener('contextmenu', e=>e.preventDefault());
 document.addEventListener('keydown', e=>{
-  if(e.key === 'F12'){ e.preventDefault(); }
-  if(e.ctrlKey && e.shiftKey && ['I','J','C'].includes(e.key.toUpperCase())){ e.preventDefault(); }
-  if(e.ctrlKey && e.key.toUpperCase() === 'U'){ e.preventDefault(); }
+  if(e.key === 'F12') e.preventDefault();
+  if(e.ctrlKey && e.shiftKey && ['I','J','C'].includes(e.key.toUpperCase())) e.preventDefault();
+  if(e.ctrlKey && e.key.toUpperCase() === 'U') e.preventDefault();
 });
 </script>
 
