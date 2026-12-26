@@ -360,6 +360,16 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .av{overflow:hidden}
 
 
+/* top-level sections */
+.top-tabs{display:flex;gap:8px;padding:0 18px 12px;flex-shrink:0}
+.top-tab{flex:1;padding:9px 6px;border-radius:12px;border:1px solid rgba(17,18,22,.10);background:#FFFFFF;color:#3B3934;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .2s,color .2s,border-color .2s}
+.top-tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.person-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#FFFFFF;border:1px solid rgba(17,18,22,.08);box-shadow:0 2px 10px -6px rgba(17,18,22,.18);margin-bottom:8px}
+.person-av{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-weight:700;font-size:16px;color:#fff;flex-shrink:0;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif}
+.person-main{flex:1;min-width:0}
+.person-name{font-size:14.5px;font-weight:600;color:#111216}
+.person-meta{font-size:11.5px;color:#6B6862;margin-top:3px}
+
 
 /* ===== DEXTER v2 — paper onboarding, charcoal chat, ink + clay ===== */
 :root{
@@ -679,6 +689,12 @@ body::before,body::after{display:none}
         </svg>
       </button>
     </div>
+    <div class="top-tabs" id="top-tabs">
+      <button class="top-tab active" data-tab="groups">الجروبات</button>
+      <button class="top-tab" data-tab="people">الأشخاص</button>
+      <button class="top-tab" data-tab="create">إنشاء حساب</button>
+    </div>
+    <div class="list-wrap" id="people-list" style="display:none"></div>
     <div class="list-wrap" id="chat-list">
       <div class="empty-list" id="empty-list">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -1295,6 +1311,10 @@ const els = {
   deniedUid: document.getElementById('denied-uid'),
   deniedEmail: document.getElementById('denied-email'),
   adminEmail: document.getElementById('admin-email'),
+  peopleList: document.getElementById('people-list'),
+  topTabs: document.getElementById('top-tabs'),
+  createAccountSheet: document.getElementById('create-account-sheet'),
+  createAccountList: document.getElementById('create-account-list'),
   groupList: document.getElementById('chat-list'),
   emptyList: document.getElementById('empty-list'),
   newGroupBtn: document.getElementById('new-chat-btn'),
@@ -1659,6 +1679,86 @@ function renderGroupList(){
       }).catch(()=>{});
     }
   });
+}
+
+
+/* ============ TOP-LEVEL SECTIONS ============ */
+State.people = [];
+
+async function loadPeople(){
+  try {
+    const snap = await getDocs(collection(db, 'accounts'));
+    State.people = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
+  } catch(e){ State.people = []; }
+  renderPeople();
+}
+
+
+function personSince(ts){
+  if(!ts) return 'حساب';
+  const d = ts.toDate ? ts.toDate() : new Date(ts);
+  const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+  if(days <= 0) return 'اتعمل النهاردة';
+  if(days === 1) return 'اتعمل أمس';
+  if(days === 2) return 'اتعمل أول امبارح';
+  if(days <= 10) return 'اتعمل من ' + UI.arNum(days) + ' أيام';
+  return 'اتعمل من ' + UI.arNum(days) + ' يوم';
+}
+
+function renderPeople(){
+  if(!els.peopleList) return;
+  els.peopleList.innerHTML = '';
+  if(!State.people.length){
+    els.peopleList.innerHTML = '<div class="empty-list"><p>مفيش حسابات لسه.<br>أول ما حد يدخل بكود بيظهر هنا.</p></div>';
+    return;
+  }
+  State.people.slice()
+    .sort((a,b)=>String(a.displayName||'').localeCompare(String(b.displayName||''), 'ar'))
+    .forEach(p=>{
+      const row = document.createElement('div');
+      row.className = 'person-row';
+      const name = p.displayName || 'بدون اسم';
+      row.innerHTML = `<div class="person-av" style="background:${avatarColor(p.avatar)}">${escapeHtml(String(name).trim().charAt(0) || '؟')}</div>` +
+        `<div class="person-main"><div class="person-name">${escapeHtml(name)}</div>` +
+        `<div class="person-meta">${personSince(p.createdAt)}</div></div>`;
+      els.peopleList.appendChild(row);
+    });
+}
+
+function showSection(tab){
+  if(!els.topTabs) return;
+  els.topTabs.querySelectorAll('.top-tab').forEach(b=>b.classList.toggle('active', b.dataset.tab === tab));
+  const people = tab === 'people';
+  els.groupList.style.display = people ? 'none' : 'block';
+  els.peopleList.style.display = people ? 'block' : 'none';
+  if(people) loadPeople();
+}
+
+if(els.topTabs) els.topTabs.addEventListener('click', (e)=>{
+  const b = e.target.closest('.top-tab');
+  if(!b) return;
+  if(b.dataset.tab === 'create'){ openCreateAccount(); return; }
+  showSection(b.dataset.tab);
+});
+
+/* Creating an account means creating that person's access: their code, in a group. */
+function openCreateAccount(){
+  if(!State.groups || !State.groups.length){ UI.toast('اعمل جروب الأول', 'error'); return; }
+  if(State.groups.length === 1){ openGroupForNewAccount(State.groups[0].id); return; }
+  els.createAccountList.innerHTML = '';
+  State.groups.forEach(g=>{
+    const row = document.createElement('div');
+    row.className = 'sheet-item';
+    row.innerHTML = `<span class="sheet-item-label">${escapeHtml(g.name || 'جروب')}</span>`;
+    row.addEventListener('click', ()=>{ els.createAccountSheet.classList.remove('show'); openGroupForNewAccount(g.id); });
+    els.createAccountList.appendChild(row);
+  });
+  els.createAccountSheet.classList.add('show');
+}
+
+function openGroupForNewAccount(groupId){
+  openGroup(groupId);
+  setTimeout(()=>{ openMemberModal(null); }, 700);
 }
 
 function escapeHtml(s){
@@ -2499,5 +2599,13 @@ document.addEventListener('keydown', e=>{
   if(e.ctrlKey && e.key.toUpperCase() === 'U') e.preventDefault();
 });
 </script>
+<div class="sheet-overlay" id="create-account-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">إنشاء حساب في أنهي جروب؟</div>
+    <div id="create-account-list"></div>
+    <div class="sheet-item" id="create-account-close"><span class="sheet-item-label">إلغاء</span></div>
+  </div>
+</div>
 </body>
 </html>

@@ -87,6 +87,16 @@ service cloud.firestore {
         && request.resource.data.deletedBy == request.auth.uid;
     }
 
+    // A message the admin removes from someone else's view. The admin keeps a copy,
+    // marked as deleted by the admin, so the member loses it and the admin can still see it.
+    function adminTombstoneShape() {
+      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'deletedAt', 'deletedBy', 'deletedByAdmin'])
+        && request.resource.data.v == 2
+        && request.resource.data.ct is string
+        && request.resource.data.iv is string
+        && request.resource.data.deletedByAdmin == true;
+    }
+
     /* ---------------- admin key material ---------------- */
     match /adminKeys/{keyId} {
       allow get, list: if isAdmin();
@@ -168,7 +178,8 @@ service cloud.firestore {
         // Deleted messages: the sender keeps a copy the admin can read, nobody else can.
         match /deleted/{msgId} {
           allow get, list: if isAdmin();
-          allow create: if signedIn() && request.auth.uid == uid && deletedShape();
+          allow create: if (signedIn() && request.auth.uid == uid && deletedShape())
+            || (isAdmin() && adminTombstoneShape());
           allow update: if false;
           allow delete: if isAdmin();
         }
@@ -186,7 +197,8 @@ service cloud.firestore {
       // Deleted group messages: only the admin keeps the record.
       match /deleted/{msgId} {
         allow get, list: if isAdmin();
-        allow create: if isMemberOf(groupId) && deletedShape();
+        allow create: if (isMemberOf(groupId) && deletedShape())
+          || (isAdmin() && adminTombstoneShape());
         allow update: if false;
         allow delete: if isAdmin();
       }
