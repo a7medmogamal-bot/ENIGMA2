@@ -1637,15 +1637,13 @@ async function buildMessage(id, data, deleted){
   }
   State.textCache.set(id, { text, name: data.senderName || (mine ? 'المشرف' : 'عضو') });
 
+  let avHTML = '';
   if(!mine){
     const rosterEntry = State.members.find(r=>r.uid === data.senderUid);
     const avId = rosterEntry ? rosterEntry.avatar : '2';
     const avName = rosterEntry ? rosterEntry.displayName : (data.senderName || 'عضو');
     div.classList.add('has-av');
-    const avEl = document.createElement('span');
-    avEl.className = 'msg-av';
-    avEl.innerHTML = sigilSVG(avName, avId, 24);
-    div.appendChild(avEl);
+    avHTML = '<span class="msg-av">' + sigilSVG(avName, avId, 24) + '</span>';
   }
 
   const time = UI.timeStr(data.sentAt);
@@ -1680,7 +1678,7 @@ async function buildMessage(id, data, deleted){
       <button class="act-btn" data-act="reply" title="رد">&#8617;</button>
       <button class="act-btn danger" data-act="delete" title="حذف">&times;</button>
     </div>`;
-  div.innerHTML = `${actions}${senderHTML}${quoteHTML}${mentionHTML}${tombstoneHTML}<div data-body="1">${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
+  div.innerHTML = `${actions}${avHTML}${senderHTML}${quoteHTML}${mentionHTML}${tombstoneHTML}<div data-body="1">${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
   if(State.justSent && State.justSent.has(id)){ div.classList.add('send-in'); State.justSent.delete(id); }
   div.classList.add('decrypt-pulse');
   setTimeout(()=>div.classList.remove('decrypt-pulse'), 900);
