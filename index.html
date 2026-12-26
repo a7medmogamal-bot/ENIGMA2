@@ -39,7 +39,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .orb-3{width:300px;height:300px;background:radial-gradient(circle,#8E8271,transparent 70%);top:40%;left:50%;animation-delay:-16s}
 @keyframes orbFloat{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(40px,-30px) scale(1.08)}66%{transform:translate(-30px,30px) scale(.94)}}
 
-#app{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;max-width:560px;margin:0 auto;isolation:isolate}
+#app{position:relative;z-index:1;height:100dvh;min-height:100%;width:100%;display:flex;flex-direction:column;isolation:isolate}
 
 .screen{position:absolute;inset:0;display:flex;flex-direction:column;opacity:0;pointer-events:none;transform:scale(.96) translateY(10px);filter:blur(6px);transition:opacity .5s var(--ease),transform .55s var(--ease),filter .5s var(--ease)}
 .screen.active{opacity:1;pointer-events:auto;transform:scale(1) translateY(0);filter:blur(0)}
@@ -367,8 +367,29 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .person-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#FFFFFF;border:1px solid rgba(17,18,22,.08);box-shadow:0 2px 10px -6px rgba(17,18,22,.18);margin-bottom:8px}
 .person-av{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-weight:700;font-size:16px;color:#fff;flex-shrink:0;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif}
 .person-main{flex:1;min-width:0}
+.person-del{flex:none;height:32px;padding:0 12px;border-radius:10px;background:#FDECEC;border:1px solid #E5B4AE;color:#8A2B22;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer}
+.person-del:active{transform:scale(.97)}
+.person-del[disabled]{opacity:.5}
 .person-name{font-size:14.5px;font-weight:600;color:#111216}
 .person-meta{font-size:11.5px;color:#6B6862;margin-top:3px}
+
+/* ============ responsive ============ */
+@media (min-width: 760px){
+  .list-wrap{max-width:820px;margin:0 auto;width:100%}
+  .top-tabs{max-width:820px;margin:0 auto;width:100%}
+  .messages-wrap{align-items:center}
+  .msg{max-width:min(66%, 640px)}
+  .composer,.chat-header{max-width:900px;margin:0 auto;width:100%}
+  .top-bar{padding-left:28px;padding-right:28px}
+}
+
+/* the entry screens stay centred at every width */
+#setup-screen,#login-screen,#denied-screen{align-items:center;justify-content:flex-start;text-align:center;overflow-y:auto;gap:20px;padding:max(20px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom))}
+#setup-screen .glass-card,#login-screen .glass-card,#denied-screen .glass-card{max-width:420px;width:100%;margin:0 auto;flex:none}
+@media (max-height:820px){
+  #setup-screen .logo-wrap,#login-screen .logo-wrap,#denied-screen .logo-wrap{width:60px;height:60px}
+  #setup-screen,#login-screen,#denied-screen{gap:12px}
+}
 
 
 /* ===== DEXTER v2 — paper onboarding, charcoal chat, ink + clay ===== */
@@ -403,10 +424,11 @@ body::before,body::after{display:none}
 #login-screen > *{position:relative;z-index:1}
 .logo-wrap{display:none}
 .brand-title{
-  margin-top:calc(56vh - 96px);
+  margin-top:0;
   font-size:34px;font-weight:600;letter-spacing:.22em;text-indent:.22em;
   color:var(--ink);background:none;-webkit-text-fill-color:var(--ink);
 }
+#login-screen .brand-title{margin-top:calc(52vh - 96px)}
 .brand-sub{
   margin-top:10px;font-size:13px;font-weight:400;letter-spacing:0;
   color:var(--stone);text-transform:none;
@@ -504,7 +526,7 @@ body::before,body::after{display:none}
 .reply-bar-text{color:#B9B5AD}
 
 .sheet{background:#141518;border-radius:24px 24px 0 0;border-top:1px solid rgba(255,255,255,.10)}
-.sheet-handle{background:rgba(255,255,255,.18)}
+.sheet-handle{background:rgba(17,18,22,.16)}
 .sheet-title{color:#F2EFE9;font-size:14px;font-weight:600}
 .sheet-item{color:#E6E2DA;border-radius:12px}
 .status-pill{background:rgba(180,99,47,.16);color:var(--clay-2);border:1px solid rgba(180,99,47,.3);border-radius:7px}
@@ -518,12 +540,14 @@ body::before,body::after{display:none}
 .seg{background:#16171B!important;border:1px solid rgba(255,255,255,.07)!important}
 .seg-btn{border:1px solid transparent!important;box-shadow:none!important;background:transparent!important;color:#98938B!important}
 .seg-btn.active{background:#26282E!important;color:#F4F1EB!important;border:1px solid rgba(255,255,255,.10)!important}
-.msg-time{color:#A8A39A!important}
-.msg.user .msg-time{color:#4E4A43!important}
-.msg.user .quote{background:rgba(17,18,22,.06)!important;border-right:2px solid #B4632F!important}
-.msg.user .quote-name{color:#8F4C22!important}
-.msg.user .quote-text{color:#4A473F!important}
-.quote-text{color:#A8A39A!important}
+.msg-time{color:#8A867E!important}
+.msg.user .msg-time{color:#A8A39A!important}
+.msg.user .quote{background:rgba(255,255,255,.08)!important;border-right:2px solid #D9945F!important}
+.msg.user .quote-name{color:#D9945F!important}
+.msg.user .quote-text{color:#D8D4CC!important}
+.msg.admin .quote{background:rgba(17,18,22,.05)!important;border-right:2px solid #B4632F!important}
+.quote-name{color:#8F4C22!important}
+.quote-text{color:#4A473F!important}
 .msg-sender{font-weight:700!important}
 .icon-btn,.header-btn{background:#16171B!important;border:1px solid rgba(255,255,255,.08)!important;color:#DCD8D0!important;box-shadow:none!important}
 /* admin dashboard: light surface */
@@ -546,19 +570,49 @@ body::before,body::after{display:none}
 .role-chip{display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.04em;color:#8F4C22;background:rgba(180,99,47,.14);border:1px solid rgba(180,99,47,.35);border-radius:6px;padding:1px 5px;margin-inline-start:5px;vertical-align:middle}
 .toggle-track{background:rgba(255,255,255,.10)!important}
 .toggle input:checked ~ .toggle-track{background:#B4632F!important}
-.modal{background:#16171B!important;border:1px solid rgba(255,255,255,.10)!important;box-shadow:0 30px 70px -40px rgba(0,0,0,.9)!important}
-.modal-title{color:#F4F1EB!important}
-.modal-sub{color:#A8A39A!important}
-.modal-label{color:#C9C4BA!important}
-.modal-input,.modal-select{background:#1C1E23!important;border:1px solid rgba(255,255,255,.12)!important;color:#F4F1EB!important}
-.modal-input::placeholder{color:#7E7A72!important}
+.modal{background:#FFFFFF!important;border:1px solid rgba(17,18,22,.10)!important;box-shadow:0 30px 70px -44px rgba(17,18,22,.55)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.modal-overlay,.sheet-overlay{background:rgba(17,18,22,.34)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.modal-title{color:#111216!important}
+.modal-sub{color:#6E6B65!important}
+.modal-label{color:#6E6B65!important}
+.modal-input,.modal-select{background:#FBF9F5!important;border:1px solid rgba(17,18,22,.14)!important;color:#111216!important}
+.modal-toggle{background:#FBF9F5!important;border:1px solid rgba(17,18,22,.10)!important}
+.modal-toggle-label{color:#111216!important}
+.modal-toggle-desc{color:#6E6B65!important}
+.btn-ghost{background:#FBF9F5!important;border:1px solid rgba(17,18,22,.14)!important;color:#111216!important}
+.btn-ghost.danger{background:#FDECEC!important;border-color:#E5B4AE!important;color:#8A2B22!important}
+.modal-input::placeholder{color:#9A958C!important}
 .status-pill.active{background:rgba(180,99,47,.16)!important;color:#D9945F!important;border:1px solid rgba(180,99,47,.35)!important}
 .status-pill.used{background:rgba(255,255,255,.06)!important;color:#C9C4BA!important;border:1px solid rgba(255,255,255,.12)!important}
-.act-btn{background:#1C1E23!important;border:1px solid rgba(255,255,255,.12)!important;color:#C9C4BA!important}
+.act-btn{background:#FBF9F5!important;border:1px solid rgba(17,18,22,.14)!important;color:#3A3833!important}
 .act-btn.danger{background:#B4632F!important;border-color:#B4632F!important;color:#fff!important}
-.sheet{background:#141518!important;border-top:1px solid rgba(255,255,255,.10)!important}
-.sheet-title{color:#F4F1EB!important}
-.sheet-item{color:#E7E3DB!important}
+.sheet{background:#FFFFFF!important;border-top:1px solid rgba(17,18,22,.10)!important;box-shadow:0 -20px 60px -30px rgba(17,18,22,.35)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.sheet-item:active{background:rgba(17,18,22,.05)!important}
+.sheet-title{color:#111216!important}
+.sheet-item{color:#111216!important}
+.sheet-item-label{color:#111216!important}
+.sheet-item svg{color:#6E6B65!important}
+.sheet-item.danger .sheet-item-label{color:#8A2B22!important}
+
+/* ---- chat screens on paper (both apps) ---- */
+.chat-header,.top-bar{background:rgba(247,244,238,.97)!important;border-bottom:1px solid rgba(17,18,22,.10)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.chat-header-name{color:#111216!important}
+.chat-header-status{color:#6E6B65!important}
+.chat-header-status .dot{background:#B4632F!important;box-shadow:none!important}
+.messages-wrap{background:#F7F4EE!important;scrollbar-color:rgba(17,18,22,.18) transparent!important}
+.messages-wrap::-webkit-scrollbar-thumb{background:rgba(17,18,22,.18)!important}
+.msg.user{background:#111216!important;border:1px solid #111216!important;color:#F4F1EB!important;box-shadow:0 10px 22px -18px rgba(17,18,22,.7)!important}
+.msg.admin{background:#FFFFFF!important;border:1px solid rgba(17,18,22,.10)!important;color:#111216!important;box-shadow:0 8px 18px -18px rgba(17,18,22,.55)!important}
+.msg-sender{color:#8F4C22!important}
+.msg.user .msg-sender{color:#D9945F!important}
+.msg.tomb{opacity:.85!important}
+.msg .del-btn{background:#8A2B22!important;box-shadow:none!important}
+.composer{background:rgba(247,244,238,.98)!important;border-top:1px solid rgba(17,18,22,.10)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.composer-input{background:#FFFFFF!important;border:1px solid rgba(17,18,22,.14)!important;color:#111216!important}
+.composer-input::placeholder{color:#9A958C!important}
+.composer-input:focus{border-color:#B4632F!important;box-shadow:0 0 0 3px rgba(180,99,47,.10)!important;background:#FFFFFF!important}
+.typing-bubble{background:#111216!important;border:1px solid #111216!important}
+.day-divider,.date-sep,.day-sep{background:rgba(17,18,22,.06)!important;color:#6E6B65!important;border:none!important}
 </style>
 
 </style>
@@ -632,6 +686,9 @@ body::before,body::after{display:none}
     </div>
     <div class="glass-card">
       <div class="field-label">كلمة مرور المفتاح</div>
+      <div style="background:#FDECEC;border:1px solid #E5B4AE;color:#8A2B22;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.7;margin:6px 0 12px">
+        كلمة المرور دي بتقفل مفتاح التشفير بتاعك. لو نسيتها، الجروبات القديمة مش هتقدر تفتح رسايلها تاني — مفيش استرجاع. اكتبها في مكان آمن.
+      </div>
       <div class="pass-wrap"><input id="setup-pass" class="pass-input" type="password" autocomplete="new-password" placeholder="10 حروف على الأقل" /></div>
       <div class="pass-wrap"><input id="setup-pass2" class="pass-input" type="password" autocomplete="new-password" placeholder="كرر كلمة المرور" /></div>
       <button id="setup-btn" class="btn-primary">
@@ -1720,10 +1777,42 @@ function renderPeople(){
       const name = p.displayName || 'بدون اسم';
       row.innerHTML = `<div class="person-av" style="background:${avatarColor(p.avatar)}">${escapeHtml(String(name).trim().charAt(0) || '؟')}</div>` +
         `<div class="person-main"><div class="person-name">${escapeHtml(name)}</div>` +
-        `<div class="person-meta">${personSince(p.createdAt)}</div></div>`;
+        `<div class="person-meta">${personSince(p.createdAt)}</div></div>` +
+        `<button class="person-del" data-uid="${escapeHtml(p.uid)}">حذف</button>`;
       els.peopleList.appendChild(row);
     });
 }
+
+/* Deleting an account: confirm, keep an admin-side tombstone so old messages
+   stay attributed to a name, drop the person out of every group, then remove the row. */
+if(els.peopleList) els.peopleList.addEventListener('click', async (e)=>{
+  const btn = e.target.closest('.person-del');
+  if(!btn) return;
+  const uid = btn.dataset.uid;
+  const p = (State.people || []).find(x=>x.uid === uid) || {};
+  const nm = p.displayName || 'الحساب';
+  if(!confirm('حذف حساب ' + nm + ' نهائياً؟ مش هيرجع يدخل تاني، ورسايله القديمة هتفضل باسمه عند الأعضاء.')) return;
+  btn.disabled = true;
+  try {
+    await setDoc(doc(db,'deletedAccounts',uid), {
+      displayName: p.displayName || '',
+      avatar: (p.avatar === undefined ? null : p.avatar),
+      deletedAt: serverTimestamp(),
+      deletedBy: State.admin && State.admin.uid ? State.admin.uid : null,
+      deletedByAdmin: true
+    });
+    for(const g of (State.groups || [])){
+      try { await deleteDoc(doc(db,'groups',g.id,'former',uid)); } catch(_){}
+      try { await deleteDoc(doc(db,'groups',g.id,'members',uid)); } catch(_){}
+    }
+    await deleteDoc(doc(db,'accounts',uid));
+    UI.toast('تم حذف الحساب', 'success');
+    await loadPeople();
+  } catch(err){
+    UI.toast('تعذر الحذف', 'error');
+    btn.disabled = false;
+  }
+});
 
 function showSection(tab){
   if(!els.topTabs) return;
@@ -2039,11 +2128,27 @@ async function buildMessage(id, data, deleted){
 
 async function deleteMessage(id){
   const el = document.querySelector(`[data-msg-id="${id}"]`);
-  animateDelete(el);
+  const mine = el && el.classList.contains('user');
+  // Deleting someone else's message takes it away from them, so it asks first.
+  if(!mine && !confirm('حذف الرسالة دي عند صاحبها؟ هتفضل عندك متعلمة محذوفة.')) return;
   try {
     const cols = threadCollections();
+    if(!mine){
+      // Keep the admin's own copy first: the member loses it, the admin keeps the record.
+      const src = State.threadDocs.get(id);
+      const d = src ? (src.data || src) : null;
+      if(d){
+        await setDoc(doc(cols.deleted, id), {
+          sender: d.sender, senderUid: d.senderUid, senderName: d.senderName,
+          ct: d.ct, iv: d.iv, v: d.v || 2, sentAt: d.sentAt,
+          seen: !!d.seen, replyToId: d.replyToId || null, mentions: d.mentions || [],
+          deletedAt: serverTimestamp(), deletedBy: State.admin.uid, deletedByAdmin: true
+        });
+      }
+    }
+    animateDelete(el);
     try { await deleteDoc(doc(cols.live, id)); } catch(_){}
-    try { await deleteDoc(doc(cols.deleted, id)); } catch(_){}
+    if(mine){ try { await deleteDoc(doc(cols.deleted, id)); } catch(_){} }
     setTimeout(()=>{ ghostAfter(el, 'اتحذفت'); if(el && el.parentNode) el.remove(); }, 460);
     UI.toast('تم الحذف', 'success');
   } catch(e){ UI.toast('فشل الحذف', 'error'); }
@@ -2284,11 +2389,51 @@ els.sheetAddMember.addEventListener('click', ()=>{
   els.chatSettingsSheet.classList.remove('show');
   openMemberModal(null);
 });
-els.membersAdd.addEventListener('click', ()=>{
-  els.membersModal.classList.remove('show');
-  openMemberModal(null);
-});
 els.cancelMember.addEventListener('click', ()=>{ els.memberModal.classList.remove('show'); });
+
+/* ============ add member: pick from accounts not already in the group ============ */
+async function openAddMemberPicker(){
+  if(!State.groupId){ UI.toast('افتح جروب الأول', 'error'); return; }
+  if(!State.publicKey){ UI.toast('افتح المفتاح الأول', 'error'); return; }
+  const sheet = document.getElementById('add-member-sheet');
+  const list = document.getElementById('add-member-list');
+  list.innerHTML = '<div class="sheet-item"><span class="sheet-item-label">بجيب الحسابات…</span></div>';
+  sheet.classList.add('show');
+  let accounts = [];
+  try {
+    const snap = await getDocs(collection(db, 'accounts'));
+    accounts = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
+  } catch(e){ accounts = []; }
+  const inGroup = new Set((State.members || []).map(m=>m.uid));
+  const free = accounts.filter(a=>!inGroup.has(a.uid));
+  list.innerHTML = '';
+  if(!free.length){
+    list.innerHTML = '<div class="sheet-item"><span class="sheet-item-label">كل الحسابات موجودة في الجروب ده</span></div>';
+  }
+  free.forEach(a=>{
+    const row = document.createElement('div');
+    row.className = 'sheet-item';
+    const name = a.displayName || 'بدون اسم';
+    row.innerHTML = `<span class="sheet-item-label">${escapeHtml(name)}</span>`;
+    row.addEventListener('click', ()=>{
+      sheet.classList.remove('show');
+      openMemberModal(null);
+      els.memberName.value = name;
+      State.newMemberAvatar = String(a.avatar || '0');
+      renderAvatarPicker(name);
+    });
+    list.appendChild(row);
+  });
+  const fresh = document.createElement('div');
+  fresh.className = 'sheet-item';
+  fresh.innerHTML = '<span class="sheet-item-label">+ شخص جديد بكود</span>';
+  fresh.addEventListener('click', ()=>{ sheet.classList.remove('show'); openMemberModal(null); });
+  list.appendChild(fresh);
+}
+
+els.membersAdd.addEventListener('click', ()=>{ els.membersModal.classList.remove('show'); openAddMemberPicker(); });
+els.sheetAddMember.addEventListener('click', ()=>{ els.chatSettingsSheet.classList.remove('show'); openAddMemberPicker(); });
+
 
 if(els.deleteMember) els.deleteMember.addEventListener('click', async ()=>{
   const m = State.editingMember;
@@ -2605,6 +2750,14 @@ document.addEventListener('keydown', e=>{
     <div class="sheet-title">إنشاء حساب في أنهي جروب؟</div>
     <div id="create-account-list"></div>
     <div class="sheet-item" id="create-account-close"><span class="sheet-item-label">إلغاء</span></div>
+  </div>
+</div>
+<div class="sheet-overlay" id="add-member-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">إضافة عضو من الحسابات</div>
+    <div id="add-member-list"></div>
+    <div class="sheet-item" id="add-member-close"><span class="sheet-item-label">إلغاء</span></div>
   </div>
 </div>
 </body>
