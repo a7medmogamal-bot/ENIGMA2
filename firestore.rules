@@ -119,7 +119,7 @@ service cloud.firestore {
             || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
         && withinCap();
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt', 'memberCount'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'adminDisplayName'])
         && (!('memberCount' in request.resource.data)
             || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
         && withinCap();
