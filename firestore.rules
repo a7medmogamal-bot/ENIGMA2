@@ -100,6 +100,25 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+
+    /* ---------------- accounts ----------------
+       One document per account in the system: the identity behind every membership.
+       A person writes their own row when they join; the admin can read and list them all,
+       which is what the people list and the add-member picker are built on. */
+    match /accounts/{uid} {
+      allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['displayName', 'avatar', 'createdAt', 'lastSeenAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 2
+        && request.resource.data.displayName.size() <= 40;
+      allow update: if (signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt']))
+        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt']));
+      allow delete: if isAdmin();
+    }
+
     /* ---------------- groups ---------------- */
     match /groups/{groupId} {
       allow get: if isAdmin() || isMemberOf(groupId);
