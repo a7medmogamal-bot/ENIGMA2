@@ -10,6 +10,35 @@ const $ = s => document.querySelector(s);
 function click(el){ if (el) el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
 window.confirm = () => true;
 
+function audit(){
+  const uid = window.__uid || '';
+  const mid = window.innerWidth / 2;
+  const rows = [...document.querySelectorAll('.msg')].map(n=>{
+    const id = n.dataset.msgId;
+    let data = null;
+    window.__store.forEach((v,k)=>{
+      const segs = k.split('/');
+      if (segs[segs.length-1] === id && (k.indexOf('/messages/') >= 0 || k.indexOf('/deleted/') >= 0)) data = v;
+    });
+    const mine = data ? (data.senderUid ? data.senderUid === uid : data.sender === 'admin') : null;
+    const r = n.getBoundingClientRect();
+    const cx = Math.round(r.left + r.width / 2);
+    const cls = n.classList.contains('user') ? 'own' : 'other';
+    return { id, cls, mine, cx, ok: mine === null ? 'nodata' : ((cls === 'own') === mine) };
+  });
+  const own = rows.filter(r=>r.mine === true), other = rows.filter(r=>r.mine === false);
+  const sides = {
+    ownCount: own.length, otherCount: other.length,
+    ownOnStartSide: own.every(r=>r.cx > mid),
+    otherOnEndSide: other.every(r=>r.cx < mid)
+  };
+  const ok = rows.every(r=>r.ok === true) && sides.ownOnStartSide && sides.otherOnEndSide;
+  window.__audit = { uid, ok, sides, rows };
+  log('AUDIT ok=' + ok + ' ' + JSON.stringify(sides) + ' | ' + rows.map(r=>r.id+':'+r.cls+':'+(r.mine?'mine':'theirs')+(r.ok===true?'':'!')).join(' '));
+  return ok;
+}
+
+
 async function run(){
   const isAdmin = !!document.getElementById('google-login-btn');
   let cryptoBlock = window.__ENIGMA_CRYPTO__;
@@ -72,9 +101,10 @@ async function run(){
     return;
   }
   if (screen === 'reply'){
-    const btn = document.querySelector('.msg.admin [data-act="reply"]');
+    const btns = [...document.querySelectorAll('.msg.admin [data-act="reply"]')];
+    const btn = btns[btns.length - 1];
     if (btn) click(btn);
     await wait(400);
   }
 }
-run().then(()=>{ document.title = 'READY ' + screen; }).catch(e=>{ document.title='ERR: '+(e && e.message || e); console.error(e); });
+run().then(()=>{ audit(); document.title = 'READY ' + screen; }).catch(e=>{ document.title='ERR: '+(e && e.message || e); console.error(e); });

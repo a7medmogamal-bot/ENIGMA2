@@ -19,7 +19,9 @@ while (Date.now() < deadline) {
   title = r.result?.result?.value || '';
   if (title.startsWith('READY') || title.startsWith('ERR')) break;
 }
+const aud = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.__audit ? {ok:window.__audit.ok, uid:window.__audit.uid, sides:window.__audit.sides} : null)', returnByValue: true });
+const auditLine = aud.result?.result?.value || 'no-audit';
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 if (shot.result?.data) writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
-console.log(out, title.slice(0, 60), shot.result ? 'ok' : JSON.stringify(shot).slice(0,120));
+console.log(out, title.slice(0, 60), shot.result ? 'ok' : JSON.stringify(shot).slice(0,120), 'audit=' + auditLine);
 ws.close();

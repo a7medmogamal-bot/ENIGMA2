@@ -1623,8 +1623,9 @@ async function renderThread(){
 
 async function buildMessage(id, data, deleted){
   const div = document.createElement('div');
-  const mine = data.sender === 'admin';
-  div.className = 'msg ' + (mine ? 'admin' : 'user');
+  const meUid = State.admin && State.admin.uid;
+  const mine = data.senderUid ? (!!meUid && data.senderUid === meUid) : data.sender === 'admin';
+  div.className = 'msg ' + (mine ? 'user' : 'admin');
   div.dataset.msgId = id;
   let text = '';
   if(!data.ct){
