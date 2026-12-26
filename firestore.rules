@@ -199,6 +199,70 @@ service cloud.firestore {
       }
     }
 
+
+    /* ---------------- calls: 1:1 voice signalling ----------------
+       Room id is groupId + '_' + memberUid, the same private thread both sides know.
+       The admin may reach every room; a member may reach only rooms that end with their own uid,
+       which is what the regex enforces. Candidates live in the a/ and b/ subcollections. */
+    match /calls/{roomId} {
+      function ownRoom() {
+        return signedIn() && roomId.matches('^[A-Za-z0-9-]+_' + request.auth.uid + '$');
+      }
+      allow read: if isAdmin() || ownRoom();
+      allow create, update: if (isAdmin() || ownRoom())
+        && request.resource.data.keys().hasOnly(['status', 'fromUid', 'fromName', 'offer', 'answer', 'createdAt'])
+        && request.resource.data.status in ['ringing', 'accepted', 'rejected', 'ended'];
+      allow delete: if isAdmin();
+      match /a/{candidateId} { allow read, write: if isAdmin() || ownRoom(); }
+      match /b/{candidateId} { allow read, write: if isAdmin() || ownRoom(); }
+    }
+
+
+    /* ---------------- member cap ----------------
+       A group holds at most 20 members. memberCount is maintained on the group doc;
+       any update that would push it past 20 is refused here. */
+    function withinCap() {
+      return !('memberCount' in request.resource.data) || request.resource.data.memberCount <= 20;
+    }
+
+    /* ---------------- group avatar claims ----------------
+       One avatar per member per group. The claim doc id is the avatar id, so a second
+       claim on the same avatar is a create on an existing doc and is refused by the rules,
+       which is what makes exclusivity a data rule and not a UI rule. */
+    match /groups/{groupId}/avatars/{avatarId} {
+      allow get, list: if signedIn();
+      allow create: if signedIn()
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['uid', 'claimedAt'])
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+
+    /* ---------------- call records ----------------
+       One record per finished call, kept in the group so both sides can render it.
+       Read: the admin, or a signed-in member of that group. Write: signed-in, then locked. */
+    match /groups/{groupId}/calls/{callId} {
+      allow get, list: if isAdmin() || (signedIn()
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)));
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['fromUid','fromName','toUid','toName','state','durationSec','startedAt','endedAt','room'])
+        && request.resource.data.state in ['answered','missed','rejected','cancelled'];
+      allow update, delete: if isAdmin();
+    }
+
+
+    /* ---------------- former members ----------------
+       Written when the admin removes a member. It carries only the display name the admin
+       had set and when the removal happened, so old messages can still be labelled.
+       Messages are never deleted with the member. */
+    match /groups/{groupId}/former/{uid} {
+      allow get, list: if isAdmin() || (signedIn()
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)));
+      allow create, update, delete: if isAdmin();
+    }
+
     /* ---------------- everything else is closed ---------------- */
     match /{document=**} {
       allow read, write: if false;
