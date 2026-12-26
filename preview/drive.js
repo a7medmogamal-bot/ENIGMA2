@@ -85,7 +85,7 @@ async function run(){
   await wait(4600);
   log('after login, screens=' + [...document.querySelectorAll('.screen.active')].map(s=>s.id).join(','));
   if (screen === 'private') return;
-  if (screen === 'groups'){ click($('#groups-btn')); await wait(400); return; }
+  if (screen === 'groups'){ click($('#groups-btn')); await wait(1100); return; }
   // group tab
   const seg = document.querySelectorAll('#chat-seg .seg-btn')[1];
   if (seg) click(seg);
@@ -107,4 +107,9 @@ async function run(){
     await wait(400);
   }
 }
-run().then(()=>{ audit(); document.title = 'READY ' + screen; }).catch(e=>{ document.title='ERR: '+(e && e.message || e); console.error(e); });
+run().then(async ()=>{
+  const w = document.querySelector('#messages-wrap');
+  if (w){ w.scrollTop = w.scrollHeight; await wait(400); w.scrollTop = w.scrollHeight; await wait(250); }
+  audit();
+  document.title = 'READY ' + screen;
+}).catch(e=>{ document.title='ERR: '+(e && e.message || e); console.error(e); });

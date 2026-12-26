@@ -74,14 +74,14 @@ export async function seedWorld(Crypto, __seed, opts = {}){
   const karim = await addMember('demo-g1', g1, 'demo-member-karim', 'كريم فؤاد', 5, 'KARE3456IJKL', 2300);
   const ahmed2 = await addMember('demo-g2', g2, 'demo-member-ahmed', 'أحمد جمال', 0, 'WORK7890MNOP', 1400);
 
-  await msg('demo-g1', 'admin', 'admin', 'المشرف', 'الجروب هنا للناس بس. أي حاجة خاصة ابعتوها في المحادثة الخاصة.', g1, 300);
+  await msg('demo-g1', 'demo-admin-uid', 'admin', 'المشرف', 'الجروب هنا للناس بس. أي حاجة خاصة ابعتوها في المحادثة الخاصة.', g1, 300);
   await msg('demo-g1', 'demo-member-mona', 'member', 'منة سامي', 'تمام، وصلني الكود وفهمت.', g1, 240);
   await msg('demo-g1', 'demo-member-karim', 'member', 'كريم فؤاد', 'أنا كمان جاهز.', g1, 200);
   await msg('demo-g1', 'demo-member-ahmed', 'member', 'أحمد جمال', 'أي حد عنده ملف الشغل يبعتهولي هنا.', g1, 150);
   const mentioned = await msg('demo-g1', 'demo-member-mona', 'member', 'منة سامي', '@أحمد جمال خد الملف ده', g1, 120, { mentions: ['demo-member-ahmed'] });
   await msg('demo-g1', 'demo-member-ahmed', 'member', 'أحمد جمال', 'وصل، شكراً يا منة.', g1, 90, { replyToId: mentioned });
-  await msg('demo-g1', 'admin', 'admin', 'المشرف', 'خدوا بالكو، الرسايل بتتشفر على الجهاز قبل ما تطلع.', g1, 60);
-  await msg('demo-g2', 'admin', 'admin', 'المشرف', 'الجروب ده للشغل بس.', g2, 900);
+  await msg('demo-g1', 'demo-admin-uid', 'admin', 'المشرف', 'خدوا بالكو، الرسايل بتتشفر على الجهاز قبل ما تطلع.', g1, 60);
+  await msg('demo-g2', 'demo-admin-uid', 'admin', 'المشرف', 'الجروب ده للشغل بس.', g2, 900);
 
   await priv('demo-g1', 'demo-member-ahmed', 'p1', 'admin', 'المشرف', 'الكود بتاعك جاهز. أي حاجة محتاجها قول لي هنا.', ahmed.privKey, 210);
   await priv('demo-g1', 'demo-member-ahmed', 'p2', 'member', 'أحمد جمال', 'تمام يا ريّس، شكراً.', ahmed.privKey, 190);
