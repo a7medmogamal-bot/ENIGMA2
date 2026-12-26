@@ -1,0 +1,207 @@
+rules_version = '2';
+
+// ENIGMA — Firestore rules (v2, end-to-end build).
+//
+// Model
+//   admins/{uid}                                  the admin roster. Created by hand in the console.
+//   adminKeys/main                                admin public key + passphrase-protected private key.
+//   groups/{groupId}                              a group: name + the group message key wrapped to the admin.
+//   groups/{groupId}/members/{uid}                one member of the group. Created once, by that member.
+//   groups/{groupId}/members/{uid}/messages/{id}  that member's private chat with the admin.
+//   groups/{groupId}/members/{uid}/deleted/{id}   messages that member deleted: admin-only record.
+//   groups/{groupId}/messages/{id}                the group conversation.
+//   groups/{groupId}/deleted/{id}                 messages deleted by their sender: admin-only record.
+//   invites/{codeId}                              one access code (codeId = sha256 of the code) + its key wrappers.
+//   invites/{codeId}/claim/current                who redeemed that code. Created once, never changed.
+//   chats/…                                       the old v1 data. Admin may read and delete it, nobody may write.
+//
+// The rules never see plaintext: keys and messages are ciphertext blobs by the time they arrive here.
+// What these rules decide is who may read or write which document.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function adminDoc() {
+      return /databases/$(database)/documents/admins/$(request.auth.uid);
+    }
+
+    // The admin check reads the roster document, never an email in client code.
+    function isAdmin() {
+      return signedIn() && exists(adminDoc());
+    }
+
+    function inviteDoc(codeId) {
+      return /databases/$(database)/documents/invites/$(codeId);
+    }
+
+    function inviteClaim(codeId) {
+      return /databases/$(database)/documents/invites/$(codeId)/claim/current;
+    }
+
+    function memberDoc(groupId, uid) {
+      return /databases/$(database)/documents/groups/$(groupId)/members/$(uid);
+    }
+
+    function isMemberOf(groupId) {
+      return signedIn() && exists(memberDoc(groupId, request.auth.uid));
+    }
+
+    function notExpired(data) {
+      return !('expiresAt' in data) || data.expiresAt == null || request.time < data.expiresAt;
+    }
+
+    function messageShape() {
+      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions'])
+        && request.resource.data.v == 2
+        && request.resource.data.ct is string
+        && request.resource.data.iv is string
+        && request.resource.data.sender is string
+        && request.resource.data.senderUid == request.auth.uid
+        && (request.resource.data.sender == 'member' || isAdmin())
+        && (!('replyToId' in request.resource.data) || request.resource.data.replyToId is string)
+        && (!('mentions' in request.resource.data) || request.resource.data.mentions is list);
+    }
+
+    // A message its sender deleted: copied here first, then removed from the live thread.
+    function deletedShape() {
+      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'deletedAt', 'deletedBy'])
+        && request.resource.data.v == 2
+        && request.resource.data.ct is string
+        && request.resource.data.iv is string
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.deletedBy == request.auth.uid;
+    }
+
+    /* ---------------- admin roster ---------------- */
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    /* ---------------- admin key material ---------------- */
+    match /adminKeys/{keyId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['v', 'alg', 'publicKeySpki', 'privateKeyCiphertext', 'privateKeyIv', 'kdf', 'fingerprint', 'createdAt'])
+        && request.resource.data.v == 2
+        && request.resource.data.alg == 'RSA-OAEP-256'
+        && request.resource.data.publicKeySpki is string
+        && request.resource.data.privateKeyCiphertext is string
+        && request.resource.data.privateKeyIv is string;
+      allow update, delete: if false;
+    }
+
+    /* ---------------- groups ---------------- */
+    match /groups/{groupId} {
+      allow get: if isAdmin() || isMemberOf(groupId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['v', 'alg', 'name', 'createdAt', 'disappearOnReply', 'lastMessageAt', 'keyWrapAdmin'])
+        && request.resource.data.v == 2
+        && request.resource.data.keyWrapAdmin is string;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt']);
+      allow delete: if isAdmin();
+
+      // One membership document per person. Only that person may create it, only once.
+      match /members/{uid} {
+        allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+        allow list: if isAdmin() || isMemberOf(groupId);
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'deviceId', 'joinedAt', 'avatar'])
+          && request.resource.data.codeId is string
+          && exists(inviteDoc(request.resource.data.codeId))
+          && get(inviteDoc(request.resource.data.codeId)).data.groupId == groupId
+          && exists(inviteClaim(request.resource.data.codeId))
+          && get(inviteClaim(request.resource.data.codeId)).data.uid == request.auth.uid;
+        allow update, delete: if isAdmin();
+
+        // The private chat between this member and the admin.
+        match /messages/{msgId} {
+          allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
+          allow create: if (isAdmin() || (signedIn() && request.auth.uid == uid)) && messageShape();
+          allow update: if isAdmin()
+            || (signedIn() && request.auth.uid == uid
+                && resource.data.sender == 'admin'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt']));
+          allow delete: if isAdmin()
+            || (signedIn() && request.auth.uid == uid
+                && (resource.data.senderUid == request.auth.uid || resource.data.sender == 'admin'));
+        }
+
+        // Deleted messages: the sender keeps a copy the admin can read, nobody else can.
+        match /deleted/{msgId} {
+          allow get, list: if isAdmin();
+          allow create: if signedIn() && request.auth.uid == uid && deletedShape();
+          allow update: if false;
+          allow delete: if isAdmin();
+        }
+      }
+
+      // The group conversation. Every member of the group and the admin.
+      match /messages/{msgId} {
+        allow get, list: if isAdmin() || isMemberOf(groupId);
+        allow create: if (isAdmin() || isMemberOf(groupId)) && messageShape();
+        allow update: if isAdmin();
+        allow delete: if isAdmin()
+          || (isMemberOf(groupId) && resource.data.senderUid == request.auth.uid);
+      }
+
+      // Deleted group messages: only the admin keeps the record.
+      match /deleted/{msgId} {
+        allow get, list: if isAdmin();
+        allow create: if isMemberOf(groupId) && deletedShape();
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    /* ---------------- access codes ---------------- */
+    match /invites/{codeId} {
+      // The document id is the hash of the code, so holding the code is what gets you here.
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['v', 'groupId', 'displayName', 'avatar', 'createdAt', 'expiresAt', 'codeSalt', 'codeIterations', 'keyWrapGroupUser', 'keyWrapGroupUserIv', 'keyWrapPrivateUser', 'keyWrapPrivateUserIv', 'keyWrapPrivateAdmin'])
+        && request.resource.data.v == 2
+        && request.resource.data.groupId is string
+        && request.resource.data.keyWrapGroupUser is string
+        && request.resource.data.keyWrapPrivateUser is string
+        && request.resource.data.keyWrapPrivateAdmin is string;
+      allow update, delete: if isAdmin();
+
+      // A code is redeemed once, by one account, and the claim can never be changed.
+      match /claim/{claimId} {
+        allow get: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+        allow list: if isAdmin();
+        allow create: if signedIn()
+          && claimId == 'current'
+          && request.resource.data.keys().hasOnly(['uid', 'deviceId', 'claimedAt'])
+          && request.resource.data.uid == request.auth.uid
+          && notExpired(get(inviteDoc(codeId)).data);
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    /* ---------------- v1 data: admin may read and delete, nobody may write ---------------- */
+    match /chats/{chatId} {
+      allow get, list, delete: if isAdmin();
+      allow create, update: if false;
+      match /messages/{msgId} {
+        allow get, list, delete: if isAdmin();
+        allow create, update: if false;
+      }
+    }
+
+    /* ---------------- everything else is closed ---------------- */
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
