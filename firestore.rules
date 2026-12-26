@@ -50,6 +50,18 @@ service cloud.firestore {
       return signedIn() && exists(memberDoc(groupId, request.auth.uid));
     }
 
+    /* A group holds at most 20 members. memberCount lives on the group doc and is
+       written by the admin side; nothing may set it past 20. */
+    function withinCap() {
+      return !('memberCount' in request.resource.data) || request.resource.data.memberCount <= 20;
+    }
+
+    // Stored member count for a group, 0 when the field is not there yet.
+    function memberCountOf(groupId) {
+      let d = get(/databases/$(database)/documents/groups/$(groupId)).data;
+      return ('memberCount' in d) ? d.memberCount : 0;
+    }
+
     function notExpired(data) {
       return !('expiresAt' in data) || data.expiresAt == null || request.time < data.expiresAt;
     }
@@ -100,11 +112,17 @@ service cloud.firestore {
       allow get: if isAdmin() || isMemberOf(groupId);
       allow list: if isAdmin();
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['v', 'alg', 'name', 'createdAt', 'disappearOnReply', 'lastMessageAt', 'keyWrapAdmin'])
+        && request.resource.data.keys().hasOnly(['v', 'alg', 'name', 'createdAt', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'keyWrapAdmin'])
         && request.resource.data.v == 2
-        && request.resource.data.keyWrapAdmin is string;
+        && request.resource.data.keyWrapAdmin is string
+        && (!('memberCount' in request.resource.data)
+            || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
+        && withinCap();
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt', 'memberCount'])
+        && (!('memberCount' in request.resource.data)
+            || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
+        && withinCap();
       allow delete: if isAdmin();
 
       // One membership document per person. Only that person may create it, only once.
@@ -118,7 +136,8 @@ service cloud.firestore {
           && exists(inviteDoc(request.resource.data.codeId))
           && get(inviteDoc(request.resource.data.codeId)).data.groupId == groupId
           && exists(inviteClaim(request.resource.data.codeId))
-          && get(inviteClaim(request.resource.data.codeId)).data.uid == request.auth.uid;
+          && get(inviteClaim(request.resource.data.codeId)).data.uid == request.auth.uid
+          && memberCountOf(groupId) < 20;
         allow update, delete: if isAdmin();
 
         // The private chat between this member and the admin.
@@ -217,13 +236,6 @@ service cloud.firestore {
       match /b/{candidateId} { allow read, write: if isAdmin() || ownRoom(); }
     }
 
-
-    /* ---------------- member cap ----------------
-       A group holds at most 20 members. memberCount is maintained on the group doc;
-       any update that would push it past 20 is refused here. */
-    function withinCap() {
-      return !('memberCount' in request.resource.data) || request.resource.data.memberCount <= 20;
-    }
 
     /* ---------------- group avatar claims ----------------
        One avatar per member per group. The claim doc id is the avatar id, so a second
