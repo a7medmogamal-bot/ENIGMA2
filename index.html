@@ -1651,7 +1651,7 @@ async function buildMessage(id, data, deleted){
   const time = UI.timeStr(data.sentAt);
   let senderHTML = '';
   if(State.mode === 'group' && !mine && data.senderName){
-    senderHTML = `<div class="msg-sender" style="color:${avatarColor(avId)}">${escapeHtml(data.senderName)}</div>`;
+    senderHTML = `<div class="msg-sender" style="color:${avatarColor((State.members.find(r=>r.uid === data.senderUid)||{}).avatar)}">${escapeHtml(data.senderName)}</div>`;
   }
   let quoteHTML = '';
   if(data.replyToId){
