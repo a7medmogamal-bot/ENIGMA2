@@ -605,7 +605,7 @@ body::before,body::after{display:none}
       <p class="brand-sub"><span class="dot"></span> لوحة الإدارة</p>
     </div>
     <div class="glass-card">
-      <p class="modal-sub" style="margin-bottom:10px">الحساب <b id="denied-email">—</b> مش مضاف في قائمة الإدارة.</p>
+      <p class="modal-sub" style="margin-bottom:10px">الحساب <b id="denied-email">—</b> مش حساب الإدارة.</p>
       <p class="modal-sub" style="margin-bottom:10px">الـ UID بتاعك:</p>
       <div class="code-display" style="margin-top:0"><div class="code-display-value" id="denied-uid" style="font-size:14px;letter-spacing:1px;word-break:break-all">—</div></div>
       <p class="modal-sub" style="margin-top:16px">ضيف مستند في مجموعة <code>admins</code> بالـ ID ده، وبعدين اعمل تحديث للصفحة وسجل دخول تاني.</p>
@@ -803,6 +803,10 @@ body::before,body::after{display:none}
         <option value="168">أسبوع</option>
         <option value="0">بدون انتهاء</option>
       </select>
+    </div>
+    <div class="modal-field" id="member-delete-field" style="display:none">
+      <button class="btn-ghost" id="delete-member" style="width:100%;color:#E0837A;border-color:rgba(192,69,58,.45)">حذف العضو نهائياً</button>
+      <div class="modal-sub" style="margin-top:8px">بيتشال وصوله والكود بتاعه، ورسايله القديمة تفضل باسم «عضو سابق».</div>
     </div>
     <div class="modal-actions">
       <button class="btn-ghost" id="cancel-member">إلغاء</button>
@@ -1171,17 +1175,26 @@ const UI = (() => {
     const d = ts.toDate ? ts.toDate() : new Date(ts);
     return d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'});
   }
+  function arNum(n){
+    return String(n).replace(/[0-9]/g, d=>'٠١٢٣٤٥٦٧٨٩'[+d]);
+  }
+  function arabicCount(n, one, two, few, many){
+    if(n === 1) return one;
+    if(n === 2) return two;
+    if(n >= 3 && n <= 10) return arNum(n) + ' ' + few;
+    return arNum(n) + ' ' + many;
+  }
   function timeAgo(ts){
     if(!ts) return '';
     const d = ts.toDate ? ts.toDate() : new Date(ts);
     const diff = (Date.now() - d.getTime())/1000;
     if(diff < 60) return 'الآن';
-    if(diff < 3600) return Math.floor(diff/60)+' د';
-    if(diff < 86400) return Math.floor(diff/3600)+' س';
-    if(diff < 604800) return Math.floor(diff/86400)+' ي';
+    if(diff < 3600) return arNum(Math.floor(diff/60))+' د';
+    if(diff < 86400) return arNum(Math.floor(diff/3600))+' س';
+    if(diff < 604800) return arNum(Math.floor(diff/86400))+' ي';
     return d.toLocaleDateString('ar-EG',{day:'2-digit',month:'2-digit'});
   }
-  return { $, toast, ripple, showScreen, showLoader, hideLoader, timeStr, timeAgo };
+  return { $, toast, ripple, showScreen, showLoader, hideLoader, timeStr, timeAgo, arNum, arabicCount };
 })();
 
 const Particles = (() => {
@@ -1315,6 +1328,8 @@ const els = {
   avatarPicker: document.getElementById('avatar-picker'),
   memberName: document.getElementById('member-name'),
   memberMyName: document.getElementById('member-my-name'),
+  deleteMember: document.getElementById('delete-member'),
+  memberDeleteField: document.getElementById('member-delete-field'),
   memberDuration: document.getElementById('member-duration'),
   confirmMember: document.getElementById('confirm-member'),
   cancelMember: document.getElementById('cancel-member'),
@@ -1456,6 +1471,10 @@ els.googleBtn.addEventListener('click', async ()=>{
   }
 });
 
+// The one admin address. Same rule the security rules enforce, so the app
+// never disagrees with the server about who is allowed in.
+const ADMIN_EMAIL = 'a7med.mo.gamal@gmail.com';
+
 let deniedScreenShowing = false;
 
 onAuthStateChanged(auth, async (user)=>{
@@ -1474,11 +1493,7 @@ onAuthStateChanged(auth, async (user)=>{
     return;
   }
   UI.showLoader('جاري التحقق من الصلاحية');
-  let allowed = false;
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    allowed = adminSnap.exists();
-  } catch(e){ allowed = false; }
+  const allowed = !!(user.email && user.email.toLowerCase() === ADMIN_EMAIL && user.emailVerified);
 
   if(!allowed){
     deniedScreenShowing = true;
@@ -1641,7 +1656,7 @@ function renderGroupList(){
     if(!isLegacy){
       getDocs(collection(db,'groups',group.id,'members')).then(ms=>{
         const p = item.querySelector('[data-count-pill]');
-        if(p) p.textContent = ms.size + ' عضو';
+        if(p) p.textContent = UI.arabicCount(ms.size, 'عضو واحد', 'عضوان', 'أعضاء', 'عضو');
       }).catch(()=>{});
     }
   });
@@ -1723,7 +1738,19 @@ async function openGroup(groupId){
   subscribeToCalls();
   subscribeToGroupMeta();
   loadMembers();
+  loadFormer();
   setTimeout(()=>els.composer.focus(), 300);
+}
+
+async function loadFormer(){
+  window.__DEXTER_FORMER__ = window.__DEXTER_FORMER__ || {};
+  if(!State.groupId) return;
+  try {
+    const snap = await getDocs(collection(db,'groups',State.groupId,'former'));
+    const map = {};
+    snap.docs.forEach(d=>{ map[d.id] = (d.data().displayName || 'عضو سابق'); });
+    window.__DEXTER_FORMER__ = map;
+  } catch(e){}
 }
 
 async function openPrivate(uid, name){
@@ -1755,11 +1782,19 @@ async function openPrivate(uid, name){
   setTimeout(()=>els.composer.focus(), 300);
 }
 
+async function syncMemberCount(){
+  if(!State.groupId) return;
+  try {
+    await updateDoc(doc(db,'groups',State.groupId), { memberCount: State.members.length });
+  } catch(e){ /* the group doc may not be writable yet; the next view retries */ }
+}
+
 async function loadMembers(){
   try {
     const snap = await getDocs(collection(db,'groups',State.groupId,'members'));
     State.members = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
   } catch(e){ State.members = []; }
+  syncMemberCount();
 }
 
 function subscribeToGroupMeta(){
@@ -1865,6 +1900,8 @@ async function buildMessage(id, data, deleted){
 
   const time = UI.timeStr(data.sentAt);
   let senderHTML = '';
+  const formerName = (window.__DEXTER_FORMER__ || {})[data.senderUid];
+  if(formerName && !mine){ data = { ...data, senderName: formerName + ' · عضو سابق' }; }
   if(State.mode === 'group' && !mine && data.senderName){
     senderHTML = `<div class="msg-sender" style="color:${avatarColor((State.members.find(r=>r.uid === data.senderUid)||{}).avatar)}">${escapeHtml(data.senderName)}</div>`;
   }
@@ -2096,6 +2133,7 @@ els.confirmCreate.addEventListener('click', async ()=>{
       createdAt: serverTimestamp(),
       disappearOnReply: els.newDisappearToggle.checked,
       lastMessageAt: null,
+      memberCount: 0,
       keyWrapAdmin: keyWrapAdmin
     });
     State.groupKeys.set(groupId, groupKey);
@@ -2154,6 +2192,7 @@ function openMemberModal(member){
   State.newMemberAvatar = member ? String(member.avatar || '0') : String(Math.floor(Math.random() * AVATARS.length));
   els.memberDuration.value = '24';
   els.memberDurationField.style.display = member ? 'none' : 'block';
+  if(els.memberDeleteField) els.memberDeleteField.style.display = member ? 'block' : 'none';
   const btnText = els.confirmMember.querySelector('.btn-text');
   if(btnText) btnText.textContent = member ? 'حفظ' : 'إنشاء كود';
   renderAvatarPicker(els.memberName.value);
@@ -2171,6 +2210,25 @@ els.membersAdd.addEventListener('click', ()=>{
   openMemberModal(null);
 });
 els.cancelMember.addEventListener('click', ()=>{ els.memberModal.classList.remove('show'); });
+
+if(els.deleteMember) els.deleteMember.addEventListener('click', async ()=>{
+  const m = State.editingMember;
+  if(!m || !State.groupId) return;
+  if(!confirm('حذف العضو نهائياً؟')) return;
+  els.deleteMember.disabled = true;
+  try {
+    await setDoc(doc(db,'groups',State.groupId,'former',m.uid), {
+      displayName: m.displayName || '', at: serverTimestamp()
+    });
+    try { if(m.avatar !== undefined && m.avatar !== null) await deleteDoc(doc(db,'groups',State.groupId,'avatars',String(m.avatar))); } catch(e){}
+    await deleteDoc(doc(db,'groups',State.groupId,'members',m.uid));
+    els.memberModal.classList.remove('show');
+    await loadMembers();
+    renderMembers();
+    UI.toast('تم حذف العضو', 'success');
+  } catch(e){ UI.toast('تعذر الحذف', 'error'); }
+  els.deleteMember.disabled = false;
+});
 els.memberModal.addEventListener('click', (e)=>{ if(e.target === els.memberModal) els.memberModal.classList.remove('show'); });
 
 els.confirmMember.addEventListener('click', async ()=>{

@@ -3,7 +3,7 @@ rules_version = '2';
 // ENIGMA — Firestore rules (v2, end-to-end build).
 //
 // Model
-//   admins/{uid}                                  the admin roster. Created by hand in the console.
+//   (no admin roster document: the admin is the verified email claim in isAdmin)
 //   adminKeys/main                                admin public key + passphrase-protected private key.
 //   groups/{groupId}                              a group: name + the group message key wrapped to the admin.
 //   groups/{groupId}/members/{uid}                one member of the group. Created once, by that member.
@@ -25,13 +25,12 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function adminDoc() {
-      return /databases/$(database)/documents/admins/$(request.auth.uid);
-    }
-
-    // The admin check reads the roster document, never an email in client code.
+    // The one admin address. The Google account must have a verified email,
+    // so nobody can sign up with a lookalike unverified address.
     function isAdmin() {
-      return signedIn() && exists(adminDoc());
+      return signedIn()
+        && request.auth.token.email == 'a7med.mo.gamal@gmail.com'
+        && request.auth.token.email_verified == true;
     }
 
     function inviteDoc(codeId) {
@@ -86,12 +85,6 @@ service cloud.firestore {
         && request.resource.data.iv is string
         && request.resource.data.senderUid == request.auth.uid
         && request.resource.data.deletedBy == request.auth.uid;
-    }
-
-    /* ---------------- admin roster ---------------- */
-    match /admins/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
-      allow list, create, update, delete: if false;
     }
 
     /* ---------------- admin key material ---------------- */
