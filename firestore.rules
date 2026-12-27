@@ -300,14 +300,17 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if isAdmin();
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['v', 'groupId', 'displayName', 'avatar', 'createdAt', 'expiresAt', 'codeSalt', 'codeIterations', 'keyWrapGroupUser', 'keyWrapGroupUserIv', 'keyWrapPrivateUser', 'keyWrapPrivateUserIv', 'keyWrapPrivateAdmin'])
+        && request.resource.data.keys().hasOnly(['v', 'groupId', 'adminGroupId', 'displayName', 'avatar', 'createdAt', 'expiresAt', 'codeSalt', 'codeIterations', 'keyWrapGroupUser', 'keyWrapGroupUserIv', 'keyWrapPrivateUser', 'keyWrapPrivateUserIv', 'keyWrapPrivateAdmin'])
         && request.resource.data.v == 2
         && request.resource.data.groupId is string
         // An account-only code carries no group, so it has no group key to wrap.
         && (request.resource.data.groupId == ''
             || request.resource.data.keyWrapGroupUser is string)
         && request.resource.data.keyWrapPrivateUser is string
-        && request.resource.data.keyWrapPrivateAdmin is string;
+        && request.resource.data.keyWrapPrivateAdmin is string
+        // Optional: where an account-only code's private thread lives. Old codes without it stay valid.
+        && (!request.resource.data.keys().hasAny(['adminGroupId'])
+            || request.resource.data.adminGroupId is string);
       allow update, delete: if isAdmin();
 
       // A code is redeemed once, by one account, and the claim can never be changed.
