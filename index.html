@@ -1342,7 +1342,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
         <polyline points="3 6 5 6 21 6"/>
         <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
       </svg>
-      <span class="sheet-item-label">مسح المحادثات القديمة</span>
+      <span class="sheet-item-label">المحادثات القديمة (قبل التشفير)<br><span style="font-size:11px;opacity:.65;font-weight:400">مش بتظهر في القائمة ومش بتتقرأ — تقدر تمسحها من هنا</span></span>
     </div>
     <div class="sheet-item" id="sheet-logout">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2136,10 +2136,17 @@ function renderGroupList(){
     item.addEventListener('click', ()=>openGroup(group.id));
     list.appendChild(item);
     if(!isLegacy){
-      getDocs(collection(db,'groups',group.id,'members')).then(ms=>{
-        const p = item.querySelector('[data-count-pill]');
-        if(p) p.textContent = UI.arabicCount(ms.size, 'عضو واحد', 'عضوان', 'أعضاء', 'عضو');
-      }).catch(()=>{});
+      const p = item.querySelector('[data-count-pill]');
+      const known = State.groupCounts ? State.groupCounts[group.id] : undefined;
+      if(typeof known === 'number'){
+        if(p) p.textContent = UI.arabicCount(known, 'عضو واحد', 'عضوان', 'أعضاء', 'عضو');
+      } else {
+        getDocs(collection(db,'groups',group.id,'members')).then(ms=>{
+          State.groupCounts = State.groupCounts || {};
+          State.groupCounts[group.id] = ms.size;
+          if(p) p.textContent = UI.arabicCount(ms.size, 'عضو واحد', 'عضوان', 'أعضاء', 'عضو');
+        }).catch(()=>{});
+      }
     }
   });
 }
@@ -2156,29 +2163,33 @@ async function loadPeople(){
     window.__dxAccountsOk = true;
     people = snap.docs.map(d=>({ ...d.data(), uid: d.id }));
   } catch(e){ failed = e; }
-  // Older members joined before accounts existed, so the accounts collection can be
-  // empty or incomplete. Every person the admin can see is a member of some group.
+  // One members read per group, reused for the people list, the group counts and the roster map.
+  // Older members joined before accounts existed, so accounts can be empty or incomplete.
+  const membersByGroup = new Map();
+  State.groupCounts = State.groupCounts || {};
+  for(const g of (State.groups || [])){
+    try {
+      const ms = await getDocs(collection(db,'groups',g.id,'members'));
+      membersByGroup.set(g.id, ms.docs.map(d=>({ ...d.data(), uid: d.id })));
+      State.groupCounts[g.id] = ms.size;
+    } catch(_){ membersByGroup.set(g.id, []); }
+  }
   if(!people.length){
     const seen = new Map();
     for(const g of (State.groups || [])){
-      try {
-        const ms = await getDocs(collection(db,'groups',g.id,'members'));
-        ms.docs.forEach(d=>{
-          if(seen.has(d.id)) return;
-          const m = d.data() || {};
-          seen.set(d.id, { uid: d.id, displayName: m.displayName || 'بدون اسم', avatar: m.avatar, createdAt: m.joinedAt || null, groupNames: [g.name || 'جروب'] });
-        });
-      } catch(_){}
+      const rows = membersByGroup.get(g.id) || [];
+      rows.forEach(m=>{
+        if(seen.has(m.uid)) return;
+        seen.set(m.uid, { uid: m.uid, displayName: m.displayName || 'بدون اسم', avatar: m.avatar, createdAt: m.joinedAt || null, groupNames: [g.name || 'جروب'] });
+      });
     }
     people = Array.from(seen.values());
   }
   State.people = people;
   State.peopleGroups = State.peopleGroups || {};
   for(const g of (State.groups || [])){
-    try {
-      const ms = await getDocs(collection(db,'groups',g.id,'members'));
-      ms.docs.forEach(d=>{ if(!State.peopleGroups[d.id]) State.peopleGroups[d.id] = { groupId: g.id, groupName: g.name || 'جروب' }; });
-    } catch(_){}
+    const rows = membersByGroup.get(g.id) || [];
+    rows.forEach(m=>{ if(!State.peopleGroups[m.uid]) State.peopleGroups[m.uid] = { groupId: g.id, groupName: g.name || 'جروب' }; });
   }
   if(failed && !people.length){
     // Say WHY, so a rules refusal and a missing index are never confused again.
@@ -3013,6 +3024,8 @@ els.confirmMember.addEventListener('click', async ()=>{
     await setDoc(doc(db,'invites',codeId), {
       v: 2,
       groupId: _accountOnly ? '' : State.groupId,
+      // Even an account-only code records where the private thread lives, so the person can open it.
+      adminGroupId: State.groupId || '',
       displayName: name,
       avatar: State.newMemberAvatar,
       createdAt: serverTimestamp(),
