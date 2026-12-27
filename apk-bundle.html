@@ -2447,8 +2447,11 @@ function openCreateAccount(){
 }
 
 function openGroupForNewAccount(groupId){
-  openGroup(groupId);
-  setTimeout(()=>{ openMemberModal(null); }, 700);
+  // No navigation: creating an account must not drop him into the group's thread.
+  State.groupId = groupId;
+  State.group = (State.groups || []).find(g=>g.id === groupId) || State.group;
+  State.accountOnly = false;
+  openMemberModal(null);
 }
 
 function escapeHtml(s){
@@ -3137,7 +3140,7 @@ els.confirmMember.addEventListener('click', async ()=>{
       v: 2,
       groupId: _accountOnly ? '' : State.groupId,
       // Even an account-only code records where the private thread lives, so the person can open it.
-      adminGroupId: State.groupId || '',
+      adminGroupId: State.groupId || ((State.groups && State.groups[0]) ? State.groups[0].id : ''),
       displayName: name,
       avatar: State.newMemberAvatar,
       createdAt: serverTimestamp(),
@@ -3326,6 +3329,45 @@ async function deleteGroupFully(groupId){
   saveCodes();
   await deleteDoc(doc(db,'groups',groupId));
 }
+
+
+/* Actions behind the private chat's three-dot menu. Both are explicit about whose copy moves. */
+window.__dxDeleteMyCopy = async function(){
+  try {
+    const cols = threadCollections();
+    const ids = Array.from((State.threadDocs || new Map()).keys());
+    for(const id of ids){
+      const rec = State.threadDocs.get(id);
+      const d = rec ? (rec.data || rec) : null;
+      try {
+        if(d) await setDoc(doc(cols.deleted, id), Object.assign({}, d, {
+          deletedAt: serverTimestamp(), deletedBy: State.admin.uid, deletedByAdmin: true
+        }));
+        await deleteDoc(doc(cols.live, id));
+        State.threadDocs.delete(id);
+      } catch(_){}
+    }
+    clearMessages();
+    UI.toast('اتحذفت من عندك، نسخته زي ما هي', 'success');
+  } catch(e){ UI.toast('تعذر الحذف', 'error'); }
+};
+
+window.__dxDeletePerson = async function(){
+  const uid = State.peerUid;
+  if(!uid) return;
+  const name = State.peerName || '';
+  for(const g of (State.groups || [])){
+    try { await deleteDoc(doc(db,'groups',g.id,'members',uid)); } catch(_){}
+  }
+  try { await setDoc(doc(db,'deletedAccounts',uid), {
+    displayName: name, deletedAt: serverTimestamp(), deletedBy: State.admin.uid
+  }, { merge: true }); } catch(_){}
+  try { await deleteDoc(doc(db,'accounts',uid)); } catch(_){}
+  State.people = (State.people || []).filter(p=>p.uid !== uid);
+  renderPeople();
+  UI.showScreen('list-screen');
+  UI.toast('اتشال من الجروبات', 'success');
+};
 
 /* ============ SETTINGS ============ */
 els.settingsBtn.addEventListener('click', ()=>{ els.settingsSheet.classList.add('show'); });
@@ -3571,7 +3613,54 @@ body.dx-offline-pad{padding-bottom:38px}
   mo.observe(wrap, { childList:true });
 })();
 </script>
-<style id="dx-blend">
+
+<div class="sheet-overlay" id="private-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title" id="private-sheet-title">المحادثة</div>
+    <div class="sheet-item" id="priv-del-conv"><span class="sheet-item-label">حذف المحادثة من عندي</span></div>
+    <div class="sheet-item" id="priv-del-person"><span class="sheet-item-label" style="color:#E0837A">حذف الشخص</span></div>
+    <div class="sheet-item" id="priv-cancel"><span class="sheet-item-label">إلغاء</span></div>
+  </div>
+</div>
+<script>
+/* The three-dot menu in a private chat is a real menu now, not decoration. */
+(function(){
+  var sheet = document.getElementById('private-sheet');
+  var btn = document.getElementById('chat-settings-btn');
+  if(!sheet || !btn) return;
+  var delConv = document.getElementById('priv-del-conv');
+  var delPerson = document.getElementById('priv-del-person');
+  var cancel = document.getElementById('priv-cancel');
+  var title = document.getElementById('private-sheet-title');
+  function close(){ sheet.classList.remove('show'); }
+  document.addEventListener('click', function(e){
+    if(e.target === sheet) close();
+  }, true);
+  cancel && cancel.addEventListener('click', close);
+  // open: private chats get this sheet, groups keep their own settings sheet
+  document.addEventListener('click', function(e){
+    var t = e.target.closest && e.target.closest('#chat-settings-btn');
+    if(!t) return;
+    if(window.State && State.mode === 'private'){
+      e.stopPropagation(); e.preventDefault();
+      if(title) title.textContent = State.peerName || 'المحادثة';
+      sheet.classList.add('show');
+    }
+  }, true);
+  delConv && delConv.addEventListener('click', function(){
+    close();
+    if(!confirm('تتحذف المحادثة من عندك بس. الشخص هيفضل شايف نسخته. تمام؟')) return;
+    try { window.__dxDeleteMyCopy && window.__dxDeleteMyCopy(); } catch(e){ alert('تعذر الحذف: ' + (e && (e.message||e))); }
+  });
+  delPerson && delPerson.addEventListener('click', function(){
+    close();
+    var name = (window.State && State.peerName) || 'الشخص';
+    if(!confirm('هيتشال ' + name + ' من كل جروباتك وهتتشال محادثته معاك. الرسائل القديمة تفضل باسم «عضو سابق». تمام؟')) return;
+    try { window.__dxDeletePerson && window.__dxDeletePerson(); } catch(e){ alert('تعذر الحذف: ' + (e && (e.message||e))); }
+  });
+})();
+</script><style id="dx-blend">
 
 /* ===== BLEND: minimal type/headers, glass search+sheets, neumorph buttons/toggles,
    flat rows+bubbles, one neobrutalist accent (send) ===== */
