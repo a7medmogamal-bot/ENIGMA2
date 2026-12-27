@@ -1387,7 +1387,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
   collection, addDoc, query, orderBy, where,
-  onSnapshot, serverTimestamp, getDocs, writeBatch
+  onSnapshot, serverTimestamp, getDocs, writeBatch, limit
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -2487,22 +2487,31 @@ async function loadFormer(){
 async function openPrivate(uid, name){
   if(!dxNeedId(uid, 'محادثة العضو ده')) return;
   if(!State.groupId){
-    // Resolve to the same group the list row was built from, so the row and the thread agree.
-    const mapped = State.peopleGroups && State.peopleGroups[uid] && State.peopleGroups[uid].groupId;
-    if(mapped && (State.groups || []).some(g=>g.id === mapped)){
-      State.groupId = mapped;
-      State.group = (State.groups || []).find(g=>g.id === mapped) || State.group;
+    // Resolve the group that actually holds this person's private messages - never list order.
+    let resolved = null;
+    try {
+      const pg = State.peopleGroups && State.peopleGroups[uid];
+      if(pg && pg.groupId){
+        const s = await getDocs(query(collection(db,'groups',pg.groupId,'members',uid,'messages'), limit(1)));
+        if(!s.empty) resolved = pg.groupId;
+      }
+    } catch(_){}
+    if(!resolved){
+      for(const g of (State.groups || [])){
+        try {
+          const s = await getDocs(query(collection(db,'groups',g.id,'members',uid,'messages'), limit(1)));
+          if(!s.empty){ resolved = g.id; break; }
+        } catch(_){}
+      }
     }
-  }
-  if(!State.groupId){
-    const cands = (State.groups || []).slice();
-    for(const g of cands){
-      try {
-        const s = await getDoc(doc(db, 'groups', g.id, 'members', uid));
-        if(s.exists()){ State.groupId = g.id; State.group = g; break; }
-      } catch(_){}
+    if(!resolved && State.peopleGroups && State.peopleGroups[uid]) resolved = State.peopleGroups[uid].groupId;
+    if(!resolved && (State.groups || []).length) resolved = State.groups[0].id;
+    if(resolved){
+      State.groupId = resolved;
+      State.group = (State.groups || []).find(g=>g.id === resolved) || State.group;
+      // Remember it on the member row so the next open is instant and never depends on order.
+      try { await updateDoc(doc(db,'groups',resolved,'members',uid), { ownGroupId: resolved }); } catch(_){}
     }
-    if(!State.groupId && cands.length){ State.groupId = cands[0].id; State.group = cands[0]; }
   }
   if(!State.groupId){ UI.toast('مفيش جروب للمحادثة دي', 'error'); return; }
   State.mode = 'private';
