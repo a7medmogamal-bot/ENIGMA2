@@ -407,6 +407,11 @@ html[data-theme="dark"] .av-num{background:#FFFFFF;color:#0B0B0C;border-color:#1
   #setup-screen,#login-screen,#denied-screen{gap:12px}
 }
 
+/* Dialogs sit on top of two animated 2D canvases; hiding them while a dialog is open stops
+   the background render showing through the panel. */
+body.dx-modal #bg-canvas, body.dx-modal #particles-canvas{display:none!important}
+.modal-overlay{background:rgba(4,6,12,.965)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important}
+
 
 /* ===== DEXTER v2 — paper onboarding, charcoal chat, ink + clay ===== */
 :root{
@@ -618,7 +623,7 @@ html,body{scrollbar-width:none!important}
 html[data-theme="dark"] .toggle-track{background:rgba(255,255,255,.18)!important}
 .toggle input:checked ~ .toggle-track{background:#F00000!important}
 .modal{background:#FFFFFF!important;border:1px solid rgba(17,18,22,.10)!important;box-shadow:0 30px 70px -44px rgba(17,18,22,.55)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.modal-overlay,.sheet-overlay{background:rgba(17,18,22,.34)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.modal-overlay,.sheet-overlay{background:rgba(9,10,14,.94)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important}
 .modal-title{color:#0B0B0C!important}
 .modal-sub{color:#6B6B6E!important}
 .modal-label{color:#6B6B6E!important}
@@ -2504,6 +2509,7 @@ function threadCollections(){
 // The admin reads two places: the live thread, and the copies members leave behind when they delete.
 
 function subscribeToMessages(){
+  if(!messagesCollection()){ UI.toast('المحادثة دي بياناتها ناقصة', 'error'); return; }
   if(State.unsubMessages) State.unsubMessages();
   State.threadDocs = new Map();
   const cols = threadCollections();
@@ -3264,6 +3270,9 @@ document.addEventListener('keydown', e=>{
 #dx-offline .dot{width:7px;height:7px;border-radius:50%;background:#F00000;flex:0 0 auto}
 html[data-theme="dark"] #dx-offline{background:#F00000}
 body.dx-offline-pad{padding-bottom:38px}
+
+/* dialogs must not let the background art (logo render, canvases) show through */
+.modal-overlay,.sheet-overlay{background:rgba(8,9,13,.985)!important;backdrop-filter:blur(18px)!important;-webkit-backdrop-filter:blur(18px)!important}
 </style>
 <div id="dx-offline"><span class="dot"></span><span>مفيش نت — الرسايل بتتخزن وهتتبعت لوحدها لما الشبكة ترجع</span></div>
 <script>
@@ -3349,7 +3358,21 @@ body.dx-offline-pad{padding-bottom:38px}
   window.addEventListener('unhandledrejection', function(e){ show('PROMISE: ' + ((e.reason && (e.reason.code || e.reason.message)) || e.reason)); });
 })();
 </script>
-<style id="dx-blend">
+<script>
+/* Keep the background canvases out of the way while any dialog or sheet is open. */
+(function(){
+  function sync(){
+    var open = !!document.querySelector('.modal-overlay.show, .sheet.show, .sheet-overlay.show');
+    document.body.classList.toggle('dx-modal', open);
+  }
+  var mo = new MutationObserver(sync);
+  document.querySelectorAll('.modal-overlay, .sheet, .sheet-overlay').forEach(function(el){
+    mo.observe(el, { attributes:true, attributeFilter:['class'] });
+  });
+  document.addEventListener('DOMContentLoaded', sync);
+  sync();
+})();
+</script><style id="dx-blend">
 
 /* ===== BLEND: minimal type/headers, glass search+sheets, neumorph buttons/toggles,
    flat rows+bubbles, one neobrutalist accent (send) ===== */
@@ -3814,6 +3837,9 @@ body.dx-wide .dx-pane-empty.on{display:flex}
   background-size:180px 120px;mix-blend-mode:normal}
 body.dx-wm #dx-wm{display:block}
 
+
+/* dx-scrim-v1 */
+.modal-overlay,.sheet-overlay{background:rgba(8,9,13,.985)!important;backdrop-filter:blur(18px)!important;-webkit-backdrop-filter:blur(18px)!important}
 </style>
 </body>
 </html>
