@@ -2,5 +2,5 @@
   "versionCode": 15,
   "versionName": "1.15",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA2/releases/latest/download/dexter-admin.apk",
-  "notes": "إصلاحات الدفعة: فتح محادثة شخص من غير جروب، قائمة الجروبات، فك التشفير المتكرر، الألوان والواجهات."
+  "notes": "إشعارات المحادثات الخاصة والجروبات، علامات القراءة، التحديث الذاتي، إصلاحات الواجهة والأداء."
 }
