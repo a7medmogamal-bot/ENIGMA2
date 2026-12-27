@@ -2462,7 +2462,14 @@ async function loadFormer(){
 async function openPrivate(uid, name){
   if(!dxNeedId(uid, 'محادثة العضو ده')) return;
   if(!State.groupId){
-    // The dashboard has no group selected: find a group this person belongs to before unwrapping.
+    // Resolve to the same group the list row was built from, so the row and the thread agree.
+    const mapped = State.peopleGroups && State.peopleGroups[uid] && State.peopleGroups[uid].groupId;
+    if(mapped && (State.groups || []).some(g=>g.id === mapped)){
+      State.groupId = mapped;
+      State.group = (State.groups || []).find(g=>g.id === mapped) || State.group;
+    }
+  }
+  if(!State.groupId){
     const cands = (State.groups || []).slice();
     for(const g of cands){
       try {
@@ -3491,6 +3498,9 @@ body.dx-offline-pad{padding-bottom:38px}
     return null;
   }
   var mo = new MutationObserver(function(records){
+    var added = 0;
+    records.forEach(function(rec){ [].forEach.call(rec.addedNodes, function(n){ if(n.classList && n.classList.contains('msg')) added++; }); });
+    if(added > 1) return; // a bulk render is not a send: no layout reads, no animation
     records.forEach(function(rec){
       [].forEach.call(rec.addedNodes, function(n){
         if(!n.classList || !n.classList.contains('msg') || !n.classList.contains('user')) return;
@@ -3997,6 +4007,9 @@ html body .send-btn,html body .composer-send{background:#F00000!important;color:
   #login-screen .glass-card{height:auto!important;max-height:none!important;flex:0 0 auto!important;overflow:visible!important}
   #login-screen::before{display:none!important}
   #login-screen{transform:scale(.88)!important;transform-origin:center center!important}
+  #chat-screen{display:flex!important;flex-direction:column!important}
+  #chat-screen .messages-wrap{flex:1 1 auto!important;min-height:0!important}
+  #chat-screen .composer{flex:0 0 auto!important;padding-bottom:6px!important}
   .logo-wrap{max-height:34vh;overflow:hidden}
   .modal{max-height:86vh!important}
 }
