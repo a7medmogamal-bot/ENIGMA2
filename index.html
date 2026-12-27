@@ -2173,8 +2173,11 @@ async function loadPeople(){
   if(failed && !people.length){
     // Say WHY, so a rules refusal and a missing index are never confused again.
     const code = (failed && (failed.code || failed.message)) || 'unknown';
+    const u = auth.currentUser;
+    const who = u ? ((u.email || 'anonymous') + ' verified=' + u.emailVerified) : 'no-user';
+    const line = 'loadPeople failed: ' + code + ' | ' + who + ' | rules v4=' + (typeof adminSecretSeen === 'undefined' ? '?' : 'y');
     UI.toast('تعذر تحميل الحسابات: ' + code, 'error');
-    try { window.dispatchEvent(new ErrorEvent('error', { message: 'loadPeople failed: ' + code })); } catch(e){}
+    try { window.dispatchEvent(new ErrorEvent('error', { message: line })); } catch(e){}
   }
   renderPeople();
   renderChats();
