@@ -2143,6 +2143,7 @@ async function loadPeople(){
   let failed = null;
   try {
     const snap = await getDocs(collection(db, 'accounts'));
+    window.__dxAccountsOk = true;
     people = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
   } catch(e){ failed = e; }
   // Older members joined before accounts existed, so the accounts collection can be
@@ -2169,7 +2170,12 @@ async function loadPeople(){
       ms.docs.forEach(d=>{ if(!State.peopleGroups[d.id]) State.peopleGroups[d.id] = { groupId: g.id, groupName: g.name || 'جروب' }; });
     } catch(_){}
   }
-  if(failed && !people.length) UI.toast('تعذر تحميل الحسابات', 'error');
+  if(failed && !people.length){
+    // Say WHY, so a rules refusal and a missing index are never confused again.
+    const code = (failed && (failed.code || failed.message)) || 'unknown';
+    UI.toast('تعذر تحميل الحسابات: ' + code, 'error');
+    try { window.dispatchEvent(new ErrorEvent('error', { message: 'loadPeople failed: ' + code })); } catch(e){}
+  }
   renderPeople();
   renderChats();
 }
