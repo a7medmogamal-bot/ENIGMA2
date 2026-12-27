@@ -4017,6 +4017,15 @@ body.dx-wm #dx-wm{display:block}
 html body .send-btn,html body .composer-send{background:#F00000!important;color:#fff!important}
 .btn-primary:disabled{filter:grayscale(.6) brightness(.7)!important}
 :root{--accent:#F00000!important;--accent-2:#C40000!important}
+@media (max-height: 800px){
+  .screen{overflow-y:auto!important;overscroll-behavior:contain}
+  #login-screen{padding-bottom:28px!important}
+  #login-screen .glass-card{height:auto!important;max-height:none!important;flex:0 0 auto!important;overflow:visible!important}
+  #login-screen::before{display:none!important}
+  #login-screen{transform:scale(.88)!important;transform-origin:center center!important}
+  .logo-wrap{max-height:34vh;overflow:hidden}
+  .modal{max-height:86vh!important}
+}
 .modal-overlay,.sheet-overlay{background:rgba(8,9,13,.985)!important;backdrop-filter:blur(18px)!important;-webkit-backdrop-filter:blur(18px)!important}
 </style>
 </body>
