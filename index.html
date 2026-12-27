@@ -948,7 +948,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
       <p class="modal-sub" style="margin-bottom:10px">الحساب <b id="denied-email">—</b> مش حساب الإدارة.</p>
       <p class="modal-sub" style="margin-bottom:10px">الـ UID بتاعك:</p>
       <div class="code-display" style="margin-top:0"><div class="code-display-value" id="denied-uid" style="font-size:14px;letter-spacing:1px;word-break:break-all">—</div></div>
-      <p class="modal-sub" style="margin-top:16px">ضيف مستند في مجموعة <code>admins</code> بالـ ID ده، وبعدين اعمل تحديث للصفحة وسجل دخول تاني.</p>
+      <p class="modal-sub" style="margin-top:16px">الإدارة بتفتح بحساب واحد بس: <b>a7med.mo.gamal@gmail.com</b>. سجل دخول بيه من Google، ومفيش أي خطوة تانية.</p>
     </div>
   </section>
 
@@ -2194,14 +2194,19 @@ if(els.topTabs) els.topTabs.addEventListener('click', (e)=>{
 
 /* Creating an account means creating that person's access: their code, in a group. */
 function openCreateAccount(){
-  if(!State.groups || !State.groups.length){ UI.toast('اعمل جروب الأول', 'error'); return; }
+  if(!State.groups || !State.groups.length){ State.accountOnly = true; State.groupId = null; openMemberModal(null); return; }
   if(State.groups.length === 1){ openGroupForNewAccount(State.groups[0].id); return; }
   els.createAccountList.innerHTML = '';
+  const _free = document.createElement('div');
+  _free.className = 'sheet-item';
+  _free.innerHTML = '<span class="sheet-item-label">حساب بس، بدون جروب</span>';
+  _free.addEventListener('click', ()=>{ els.createAccountSheet.classList.remove('show'); State.accountOnly = true; State.groupId = null; openMemberModal(null); });
+  els.createAccountList.appendChild(_free);
   State.groups.forEach(g=>{
     const row = document.createElement('div');
     row.className = 'sheet-item';
     row.innerHTML = `<span class="sheet-item-label">${escapeHtml(g.name || 'جروب')}</span>`;
-    row.addEventListener('click', ()=>{ els.createAccountSheet.classList.remove('show'); openGroupForNewAccount(g.id); });
+    row.addEventListener('click', ()=>{ els.createAccountSheet.classList.remove('show'); State.accountOnly = false; openGroupForNewAccount(g.id); });
     els.createAccountList.appendChild(row);
   });
   els.createAccountSheet.classList.add('show');
@@ -2725,7 +2730,8 @@ function renderAvatarPicker(name){
 }
 
 function openMemberModal(member){
-  if(!State.groupId || !State.publicKey){ UI.toast('افتح المفتاح الأول', 'error'); return; }
+  if(!State.publicKey){ UI.toast('افتح المفتاح الأول', 'error'); return; }
+  if(!State.groupId && !State.accountOnly){ UI.toast('افتح جروب الأول', 'error'); return; }
   State.editingMember = member || null;
   els.memberModalTitle.textContent = member ? 'تعديل العضو' : 'عضو جديد';
   els.memberName.value = member ? (member.displayName || '') : '';
@@ -2830,13 +2836,14 @@ els.confirmMember.addEventListener('click', async ()=>{
       return;
     }
     const hours = parseInt(els.memberDuration.value);
-    const groupKey = await groupKeyFor(State.groupId);
-    if(!groupKey) throw new Error('مفتاح الجروب غير متاح');
+    const _accountOnly = State.accountOnly === true;
+    const groupKey = _accountOnly ? null : await groupKeyFor(State.groupId);
+    if(!_accountOnly && !groupKey) throw new Error('مفتاح الجروب غير متاح');
     const code = Crypto.randomCode();
     const codeId = await Crypto.sha256Hex('enigma-invite:v2:' + code);
     const codeSalt = Crypto.b64(Crypto.randomBytes(16));
     const codeKey = await Crypto.deriveAesKey(code, codeSalt, Crypto.CODE_ITERATIONS);
-    const groupWrap = await Crypto.wrapForCode(groupKey, codeKey);
+    const groupWrap = _accountOnly ? null : await Crypto.wrapForCode(groupKey, codeKey);
     const privateChatKey = await Crypto.generateChatKey();
     const privateWrapUser = await Crypto.wrapForCode(privateChatKey, codeKey);
     const privateWrapAdmin = await Crypto.wrapForAdmin(privateChatKey, State.publicKey);
@@ -2844,15 +2851,14 @@ els.confirmMember.addEventListener('click', async ()=>{
 
     await setDoc(doc(db,'invites',codeId), {
       v: 2,
-      groupId: State.groupId,
+      groupId: _accountOnly ? '' : State.groupId,
       displayName: name,
       avatar: State.newMemberAvatar,
       createdAt: serverTimestamp(),
       expiresAt: expiresAt,
       codeSalt: codeSalt,
       codeIterations: Crypto.CODE_ITERATIONS,
-      keyWrapGroupUser: groupWrap.keyWrapUser,
-      keyWrapGroupUserIv: groupWrap.keyWrapUserIv,
+      ...(_accountOnly ? {} : { keyWrapGroupUser: groupWrap.keyWrapUser, keyWrapGroupUserIv: groupWrap.keyWrapUserIv }),
       keyWrapPrivateUser: privateWrapUser.keyWrapUser,
       keyWrapPrivateUserIv: privateWrapUser.keyWrapUserIv,
       keyWrapPrivateAdmin: privateWrapAdmin
@@ -2862,6 +2868,7 @@ els.confirmMember.addEventListener('click', async ()=>{
     saveCodes();
 
     els.memberModal.classList.remove('show');
+    State.accountOnly = false;
     els.generatedCode.textContent = code;
     els.codeExpiryHint.textContent = (expiresAt
       ? `ينتهي في: ${expiresAt.toLocaleString('ar-EG')}`
