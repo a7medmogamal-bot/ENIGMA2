@@ -2089,7 +2089,7 @@ function subscribeToGroups(){
   if(State.unsubGroups) State.unsubGroups();
   const q = query(collection(db,'groups'), orderBy('createdAt','desc'));
   State.unsubGroups = onSnapshot(q, snap=>{
-    State.groups = snap.docs.map(d=>({ id: d.id, ...d.data() }));
+    State.groups = snap.docs.map(d=>({ ...d.data(), id: d.id }));
     renderGroupList();
     renderChats();
   }, err => {
@@ -2154,7 +2154,7 @@ async function loadPeople(){
   try {
     const snap = await getDocs(collection(db, 'accounts'));
     window.__dxAccountsOk = true;
-    people = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
+    people = snap.docs.map(d=>({ ...d.data(), uid: d.id }));
   } catch(e){ failed = e; }
   // Older members joined before accounts existed, so the accounts collection can be
   // empty or incomplete. Every person the admin can see is a member of some group.
@@ -2425,6 +2425,7 @@ async function openGroup(groupId){
   UI.showScreen('chat-screen');
 
   if(!group.keyWrapAdmin){
+    els.chatSub.textContent = 'جروب قديم — المفتاح مش موجود';
     UI.toast('جروب قديم — مش قابل للقراءة', 'error');
   } else {
     try { await groupKeyFor(groupId); }
@@ -2449,6 +2450,18 @@ async function loadFormer(){
 
 async function openPrivate(uid, name){
   if(!dxNeedId(uid, 'محادثة العضو ده')) return;
+  if(!State.groupId){
+    // The dashboard has no group selected: find a group this person belongs to before unwrapping.
+    const cands = (State.groups || []).slice();
+    for(const g of cands){
+      try {
+        const s = await getDoc(doc(db, 'groups', g.id, 'members', uid));
+        if(s.exists()){ State.groupId = g.id; State.group = g; break; }
+      } catch(_){}
+    }
+    if(!State.groupId && cands.length){ State.groupId = cands[0].id; State.group = cands[0]; }
+  }
+  if(!State.groupId){ UI.toast('مفيش جروب للمحادثة دي', 'error'); return; }
   State.mode = 'private';
   State.peerUid = uid;
   State.peerName = name || 'عضو';
@@ -2476,7 +2489,7 @@ async function loadMembers(){
   if(!State.groupId){ State.members = []; return; }
   try {
     const snap = await getDocs(collection(db,'groups',State.groupId,'members'));
-    State.members = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
+    State.members = snap.docs.map(d=>({ ...d.data(), uid: d.id }));
   } catch(e){ State.members = []; }
   syncMemberCount();
 }
@@ -2486,7 +2499,7 @@ function subscribeToGroupMeta(){
   if(State.unsubGroupMeta) State.unsubGroupMeta();
   State.unsubGroupMeta = onSnapshot(doc(db,'groups',State.groupId), snap=>{
     if(!snap.exists()) return;
-    State.group = { id: State.groupId, ...snap.data() };
+    State.group = { ...snap.data(), id: State.groupId };
     if(State.mode === 'group') els.chatTitle.textContent = State.group.name || 'بدون اسم';
     els.chatDeleteToggle.checked = !!State.group.disappearOnReply;
   }, err=>{ console.warn('group meta error', err.code); });
@@ -2557,7 +2570,9 @@ async function buildMessage(id, data, deleted){
   div.className = 'msg ' + (mine ? 'user' : 'admin');
   div.dataset.msgId = id;
   let text = '';
-  if(!data.ct){
+  const cached = State.textCache.get(id);
+  if(cached && cached.text){ text = cached.text; }
+  else if(!data.ct){
     text = '[رسالة من النسخة القديمة — مش مقروءة]';
   } else {
     try {
@@ -2755,7 +2770,7 @@ async function openMentionSheet(){
   if(State.members.length === 0){
     try {
       const snap = await getDocs(collection(db,'groups',State.groupId,'members'));
-      State.members = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
+      State.members = snap.docs.map(d=>({ ...d.data(), uid: d.id }));
     } catch(e){ State.members = []; }
   }
   if(State.members.length === 0){ UI.toast('مفيش أعضاء', 'info'); return; }
@@ -2909,7 +2924,7 @@ async function openAddMemberPicker(){
   let accounts = [];
   try {
     const snap = await getDocs(collection(db, 'accounts'));
-    accounts = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
+    accounts = snap.docs.map(d=>({ ...d.data(), uid: d.id }));
   } catch(e){ accounts = []; }
   const inGroup = new Set((State.members || []).map(m=>m.uid));
   const free = accounts.filter(a=>!inGroup.has(a.uid));
@@ -3845,7 +3860,11 @@ body.dx-wide .dx-pane-empty.on{display:flex}
 body.dx-wm #dx-wm{display:block}
 
 
-/* dx-scrim-v1 */
+/* dx-scrim-v2 */
+.btn-primary,html body .btn-primary{background:linear-gradient(135deg,#F00000,#C40000)!important;color:#fff!important}
+html body .send-btn,html body .composer-send{background:#F00000!important;color:#fff!important}
+.btn-primary:disabled{filter:grayscale(.6) brightness(.7)!important}
+:root{--accent:#F00000!important;--accent-2:#C40000!important}
 .modal-overlay,.sheet-overlay{background:rgba(8,9,13,.985)!important;backdrop-filter:blur(18px)!important;-webkit-backdrop-filter:blur(18px)!important}
 </style>
 </body>
