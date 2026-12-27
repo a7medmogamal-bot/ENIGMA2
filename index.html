@@ -801,6 +801,8 @@ html[data-theme="dark"] .msg-av::after,html[data-theme="dark"] .conv-av[data-num
 #list-screen{background:#FFFFFF!important}
 .conv-row{background:#FFFFFF!important;padding:11px 16px!important;border-radius:0!important;border-bottom:1px solid #EFEFF1!important;gap:12px!important}
 .conv-row{display:flex!important;align-items:center!important;cursor:pointer!important;min-height:64px!important;box-sizing:border-box!important}
+.conv-row{width:100%!important}
+#dashboard-screen .list-wrap .conv-row{align-self:stretch!important;width:100%!important}
 .conv-main{flex:1 1 auto!important;min-width:0!important;display:flex!important;flex-direction:column!important;gap:4px!important}
 .conv-top,.conv-bottom{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px!important}
 .conv-name,.conv-last{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;display:block!important;min-width:0!important}
@@ -832,6 +834,13 @@ html[data-theme="dark"] .msg-av::after,html[data-theme="dark"] .conv-av[data-num
 .composer{background:#F7F7F8!important;border-top:1px solid #EFEFF1!important;padding:8px 10px calc(14px + env(safe-area-inset-bottom))!important}
 .composer input,.composer textarea{background:#FFFFFF!important;border:1px solid #E9E9EB!important;border-radius:22px!important;height:44px!important}
 #send-btn,.send-btn{width:46px!important;height:46px!important;border-radius:50%!important}
+@media (min-width:760px){
+  body{background:#F4F4F5!important}
+  #list-screen{max-width:820px!important;margin:0 auto!important;background:#FFFFFF!important;border-left:1px solid rgba(11,11,12,.08)!important;border-right:1px solid rgba(11,11,12,.08)!important;min-height:100vh!important}
+  #dashboard-screen #chats-list,#dashboard-screen #people-list,#dashboard-screen #group-list{max-width:820px!important;margin:0 auto!important}
+  html[data-theme="dark"] body{background:#000000!important}
+  html[data-theme="dark"] #list-screen{background:#0B0B0C!important;border-left-color:rgba(255,255,255,.08)!important;border-right-color:rgba(255,255,255,.08)!important}
+}
 /* dark */
 html[data-theme="dark"] #list-screen{background:#0B0B0C!important}
 html[data-theme="dark"] .conv-row{background:#0B0B0C!important;border-bottom:1px solid #1E1E21!important}
