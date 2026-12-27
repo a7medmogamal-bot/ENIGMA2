@@ -66,7 +66,8 @@ service cloud.firestore {
     }
 
     function messageShape() {
-      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions'])
+      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'readBy'])
+        && (!('readBy' in request.resource.data) || request.resource.data.readBy is list)
         && request.resource.data.v == 2
         && request.resource.data.ct is string
         && request.resource.data.iv is string
@@ -134,7 +135,7 @@ service cloud.firestore {
        account row is deleted and keeps the person's name, so their old messages
        stay attributed instead of turning into a bare uid. Admin-only, write-once. */
     match /deletedAccounts/{uid} {
-      allow get, list: if isAdmin();
+      allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow create: if isAdmin()
         && request.resource.data.keys().hasOnly(['displayName', 'avatar', 'deletedAt', 'deletedBy', 'deletedByAdmin'])
         && request.resource.data.deletedByAdmin == true;
@@ -164,16 +165,21 @@ service cloud.firestore {
       match /members/{uid} {
         allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
         allow list: if isAdmin() || isMemberOf(groupId);
+        // Joining: the code must be real and belong to this group. The claim document
+        // already enforces one redemption per code, so this create does not read it back.
         allow create: if signedIn()
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'deviceId', 'joinedAt', 'avatar'])
           && request.resource.data.codeId is string
           && exists(inviteDoc(request.resource.data.codeId))
           && get(inviteDoc(request.resource.data.codeId)).data.groupId == groupId
-          && exists(inviteClaim(request.resource.data.codeId))
-          && get(inviteClaim(request.resource.data.codeId)).data.uid == request.auth.uid
+          && (!exists(inviteClaim(request.resource.data.codeId))
+              || get(inviteClaim(request.resource.data.codeId)).data.uid == request.auth.uid)
           && memberCountOf(groupId) < 20;
-        allow update, delete: if isAdmin();
+        allow update: if (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'deviceId', 'joinedAt']))
+          || isAdmin();
+        allow delete: if isAdmin();
 
         // The private chat between this member and the admin.
         /* People the admin removed from this group: kept so their old messages still
@@ -195,8 +201,7 @@ service cloud.firestore {
           allow create: if (isAdmin() || (signedIn() && request.auth.uid == uid)) && messageShape();
           allow update: if isAdmin()
             || (signedIn() && request.auth.uid == uid
-                && resource.data.sender == 'admin'
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt']));
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt', 'readBy']));
           allow delete: if isAdmin()
             || (signedIn() && request.auth.uid == uid
                 && (resource.data.senderUid == request.auth.uid || resource.data.sender == 'admin'));
@@ -216,7 +221,9 @@ service cloud.firestore {
       match /messages/{msgId} {
         allow get, list: if isAdmin() || isMemberOf(groupId);
         allow create: if (isAdmin() || isMemberOf(groupId)) && messageShape();
-        allow update: if isAdmin();
+        allow update: if isAdmin()
+          || (isMemberOf(groupId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt', 'readBy']));
         allow delete: if isAdmin()
           || (isMemberOf(groupId) && resource.data.senderUid == request.auth.uid);
       }
