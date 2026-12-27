@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "1.18",
+  "versionCode": 19,
+  "versionName": "1.19",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA2/releases/latest/download/dexter-admin.apk",
-  "notes": "إشعارات المحادثات الخاصة والجروبات، علامات القراءة، التحديث الذاتي، إصلاحات الواجهة والأداء."
+  "notes": "إنشاء حساب من غير جروب؛ حذف الجروب لا يحذف الأعضاء؛ منيو المحادثة الخاصة."
 }
