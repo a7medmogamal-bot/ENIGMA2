@@ -25,12 +25,23 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // The one admin address. The Google account must have a verified email,
-    // so nobody can sign up with a lookalike unverified address.
+    /* Who is the admin.
+       Two doors, on purpose:
+       1. A registered admin device: the admin app signs in anonymously, then proves it knows
+          the admin password by writing a proof that must equal adminGate/main.proof. Only a
+          device that got in that way has a row in admins/{uid}.
+       2. The older Google door, kept so the admin web site that is live today keeps working
+          until the app replaces it. */
     function isAdmin() {
-      return signedIn()
-        && request.auth.token.email == 'a7med.mo.gamal@gmail.com'
-        && request.auth.token.email_verified == true;
+      return signedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (request.auth.token.email == 'a7med.mo.gamal@gmail.com'
+            && request.auth.token.email_verified == true)
+      );
+    }
+
+    function adminProof() {
+      return get(/databases/$(database)/documents/adminGate/main).data.proof;
     }
 
     function inviteDoc(codeId) {
@@ -96,6 +107,35 @@ service cloud.firestore {
         && request.resource.data.ct is string
         && request.resource.data.iv is string
         && request.resource.data.deletedByAdmin == true;
+    }
+
+    /* ---------------- admin gate ----------------
+       One document, written once, holding the proof derived from the admin password.
+       Clients can never read it; the rules read it to decide who may register as admin,
+       so a device can only join by actually knowing the password. */
+    match /adminGate/{gateId} {
+      allow get, list: if false;
+      allow create: if signedIn()
+        && gateId == 'main'
+        && !exists(/databases/$(database)/documents/adminGate/main)
+        && request.resource.data.keys().hasOnly(['proof', 'v', 'createdAt'])
+        && request.resource.data.proof is string
+        && request.resource.data.v == 2;
+      allow update, delete: if false;
+    }
+
+    /* ---------------- registered admin devices ----------------
+       One row per device that proved the password. isAdmin() reads this, so a row here is
+       what lets a phone write as the admin. */
+    match /admins/{uid} {
+      allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && exists(/databases/$(database)/documents/adminGate/main)
+        && request.resource.data.keys().hasOnly(['proof', 'deviceName', 'createdAt'])
+        && request.resource.data.proof == adminProof();
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     /* ---------------- admin key material ---------------- */
