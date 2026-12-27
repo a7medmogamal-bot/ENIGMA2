@@ -3078,6 +3078,8 @@ async function deleteGroupFully(groupId){
 
 /* ============ SETTINGS ============ */
 els.settingsBtn.addEventListener('click', ()=>{ els.settingsSheet.classList.add('show'); });
+var _topAv = document.querySelector('.top-avatar');
+if(_topAv){ _topAv.style.cursor='pointer'; _topAv.setAttribute('role','button'); _topAv.setAttribute('title','الإعدادات'); _topAv.addEventListener('click', ()=>{ els.settingsSheet.classList.add('show'); }); }
 els.settingsSheet.addEventListener('click', (e)=>{ if(e.target === els.settingsSheet) els.settingsSheet.classList.remove('show'); });
 
 els.sheetLock.addEventListener('click', ()=>{
