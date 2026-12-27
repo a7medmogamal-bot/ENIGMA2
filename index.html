@@ -1621,15 +1621,20 @@ const Particles = (() => {
     if(!raf) loop();
   }
   function loop(){
-    ctx.clearRect(0,0,innerWidth,innerHeight);
-    parts = parts.filter(p=>p.life > 0);
-    parts.forEach(p=>{
-      p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.vx *= 0.985; p.life -= 0.018;
-      ctx.globalAlpha = Math.max(p.life,0);
-      ctx.fillStyle = p.color;
-      ctx.beginPath(); ctx.arc(p.x,p.y,p.size*p.life,0,Math.PI*2); ctx.fill();
-    });
-    ctx.globalAlpha = 1;
+    try{
+      ctx.clearRect(0,0,innerWidth,innerHeight);
+      parts = parts.filter(p=>p.life > 0);
+      parts.forEach(p=>{
+        p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.vx *= 0.985; p.life -= 0.018;
+        if(!(p.life > 0)) return;
+        const r = Math.max(0, p.size * p.life);
+        if(!(r > 0) || !isFinite(r)) return;
+        ctx.globalAlpha = Math.min(Math.max(p.life,0),1);
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(p.x,p.y,r,0,Math.PI*2); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    }catch(err){ /* a bad particle must never kill the frame loop and freeze the canvas */ }
     if(parts.length) raf = requestAnimationFrame(loop);
     else { raf = null; ctx.clearRect(0,0,innerWidth,innerHeight); }
   }
@@ -2468,6 +2473,7 @@ async function syncMemberCount(){
 }
 
 async function loadMembers(){
+  if(!State.groupId){ State.members = []; return; }
   try {
     const snap = await getDocs(collection(db,'groups',State.groupId,'members'));
     State.members = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
@@ -2476,6 +2482,7 @@ async function loadMembers(){
 }
 
 function subscribeToGroupMeta(){
+  if(!State.groupId) return;
   if(State.unsubGroupMeta) State.unsubGroupMeta();
   State.unsubGroupMeta = onSnapshot(doc(db,'groups',State.groupId), snap=>{
     if(!snap.exists()) return;
