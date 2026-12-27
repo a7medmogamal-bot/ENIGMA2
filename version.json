@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "1.13",
+  "versionCode": 14,
+  "versionName": "1.14",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA2/releases/latest/download/dexter-admin.apk",
-  "notes": "تطبيق الإدارة: باسورد بدل جوجل، منع سكرين شوت، تحديث من جوه التطبيق"
+  "notes": "إصلاحات الدفعة: فتح محادثة شخص من غير جروب، قائمة الجروبات، فك التشفير المتكرر، الألوان والواجهات."
 }
