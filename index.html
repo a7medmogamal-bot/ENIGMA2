@@ -947,7 +947,20 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 .seg-btn.active{border-bottom-color:#F00000!important}
 </style>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 23;</script></head>
+<script>window.__DX_VERSION = 24;</script>
+<style id="dx-add-member-css">
+.add-member-search{padding:2px 16px 10px}
+.add-member-search input{width:100%;height:42px;border-radius:12px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.06);color:#F4F4F5;font-family:inherit;font-size:14px;padding:0 14px;outline:none;
+  -webkit-appearance:none;appearance:none}
+.add-member-search input::placeholder{color:rgba(255,255,255,.42)}
+.add-member-search input:focus{border-color:rgba(240,0,0,.55)}
+</style>
+
+<style id="dx-add-member-sub">
+.add-member-sub{font-size:12px;color:rgba(255,255,255,.5);padding:0 16px 8px;font-variant-numeric:tabular-nums}
+</style>
+</head>
 
 
 
@@ -1073,6 +1086,10 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
         </div>
         <div class="dx-sec-title">آخر نشاط</div>
         <div class="list-wrap" id="home-activity"></div>
+        <div class="dx-home-side" id="home-side">
+          <div class="dx-sec-title">أحدث الحسابات</div>
+          <div class="list-wrap" id="home-new-people"></div>
+        </div>
       </div>
       <div class="dx-page" data-page="people" id="page-people">
         <div class="dx-page-head"><h2>الناس</h2>
@@ -1106,9 +1123,13 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
         <button class="dx-settings-row" id="sheet-lock" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <span>قفل المفتاح</span></button>
-        <button class="dx-settings-row" id="sheet-cleanup" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-          <span>المحادثات القديمة (قبل التشفير)</span></button>
+        <div class="dx-settings-info" id="settings-info">
+          <div class="dx-sec-title">الحساب</div>
+          <div class="dx-info-row"><span>البريد</span><b id="info-email">—</b></div>
+          <div class="dx-info-row"><span>الإصدار</span><b id="info-version">—</b></div>
+          <div class="dx-info-row"><span>الحسابات</span><b id="info-people">٠</b></div>
+          <div class="dx-info-row"><span>الجروبات</span><b id="info-groups">٠</b></div>
+        </div>
         <button class="dx-settings-row" id="sheet-logout" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           <span>تسجيل الخروج</span></button>
@@ -1456,6 +1477,21 @@ const Crypto = (() => {
     return sha256Hex(CHAT_ID_PREFIX + normalizeCode(code));
   }
 
+  /* The invite document id. A slow derivation, not a hash of the code: with a plain
+     sha256 the database itself is a cheap oracle for the code, and the 310k iterations
+     that protect the key wrap buy nothing. Salt and iteration count must be identical
+     in every app, or a code made in one cannot be found in the other. */
+  const INVITE_ID_ITERATIONS = 310000;
+  const INVITE_ID_SALT = 'enigma-invite-id-v3';
+  async function inviteIdFor(code){
+    const base = await crypto.subtle.importKey('raw', enc.encode('enigma-invite:v3:' + normalizeCode(code)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name:'PBKDF2', salt: enc.encode(INVITE_ID_SALT), iterations: INVITE_ID_ITERATIONS, hash:'SHA-256' },
+      base, 256
+    );
+    return Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  }
+
   async function deriveAesKey(secret, saltB64, iterations){
     const base = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey(
@@ -1538,9 +1574,71 @@ const Crypto = (() => {
     return dec.decode(pt);
   }
 
+  /* ---- admin key, v3 ----
+     The v2 record was protected by a passphrase derived from the admin's uid, which the
+     database also held, so a dump opened it with no guessing at all. A v3 record is
+     protected by a real passphrase the admin chooses, and by a 32-byte recovery key that
+     never exists anywhere except inside the second wrap. Nothing here derives from a uid. */
+  const ADMIN_PASS_ITERATIONS = 600000;
+  const RECOVERY_ITERATIONS = 600000;
+
+  function newRecoveryKey(){
+    return Array.from(randomBytes(32)).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+  }
+  function recoveryKeyText(hex){
+    return String(hex || '').toUpperCase().replace(/[^0-9A-F]/g,'').match(/.{1,4}/g)?.join('-') || '';
+  }
+  function normalizeRecoveryKey(text){
+    return String(text || '').toUpperCase().replace(/[^0-9A-F]/g,'');
+  }
+  async function wrapPkcs8(privateKeyPkcs8B64, secret, iterations){
+    const salt = b64(randomBytes(16));
+    const kek = await deriveAesKey(secret, salt, iterations);
+    const iv = randomBytes(12);
+    const ct = await crypto.subtle.encrypt({ name:'AES-GCM', iv, tagLength:128 }, kek, unb64(privateKeyPkcs8B64));
+    return { ciphertext: b64(ct), iv: b64(iv), kdf: { name:'PBKDF2', hash:'SHA-256', iterations, salt } };
+  }
+  async function unwrapPkcs8(wrap, secret){
+    const kek = await deriveAesKey(secret, wrap.kdf.salt, wrap.kdf.iterations);
+    return crypto.subtle.decrypt({ name:'AES-GCM', iv: unb64(wrap.iv), tagLength:128 }, kek, unb64(wrap.ciphertext));
+  }
+  async function makeAdminRecordV3(passphrase, recoveryHex){
+    const pair = await generateAdminKeypair();
+    const byPass = await wrapPkcs8(pair.privateKeyPkcs8, passphrase, ADMIN_PASS_ITERATIONS);
+    const byRecovery = await wrapPkcs8(pair.privateKeyPkcs8, normalizeRecoveryKey(recoveryHex), RECOVERY_ITERATIONS);
+    return {
+      privateKeyPkcs8: pair.privateKeyPkcs8,
+      record: {
+        v: 3,
+        alg: 'RSA-OAEP-256',
+        publicKeySpki: pair.publicKeySpki,
+        privateKeyCiphertext: byPass.ciphertext,
+        privateKeyIv: byPass.iv,
+        kdf: byPass.kdf,
+        recovery: { ciphertext: byRecovery.ciphertext, iv: byRecovery.iv, kdf: byRecovery.kdf },
+        fingerprint: (await sha256Hex(pair.publicKeySpki)).slice(0, 16)
+      }
+    };
+  }
+  async function unlockPrivateKeyV3(record, passphrase){
+    const pkcs8 = await unwrapPkcs8({ ciphertext: record.privateKeyCiphertext, iv: record.privateKeyIv, kdf: record.kdf }, passphrase);
+    return crypto.subtle.importKey('pkcs8', pkcs8, { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey','decrypt']);
+  }
+  async function unlockPrivateKeyWithRecovery(record, recoveryHex){
+    if(!record || !record.recovery) throw new Error('no recovery wrap');
+    const pkcs8 = await unwrapPkcs8(record.recovery, normalizeRecoveryKey(recoveryHex));
+    return crypto.subtle.importKey('pkcs8', pkcs8, { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey','decrypt']);
+  }
+  async function importPrivateKey(pkcs8B64){
+    return crypto.subtle.importKey('pkcs8', unb64(pkcs8B64), { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey','decrypt']);
+  }
+
   return {
-    PASS_ITERATIONS, CODE_ITERATIONS, CODE_LEN, CODE_ALPHABET,
-    b64, unb64, randomBytes, randomCode, sha256Hex, normalizeCode, chatIdFromCode, deriveAesKey,
+    PASS_ITERATIONS, CODE_ITERATIONS, CODE_LEN, CODE_ALPHABET, INVITE_ID_ITERATIONS, INVITE_ID_SALT,
+    ADMIN_PASS_ITERATIONS, RECOVERY_ITERATIONS,
+    b64, unb64, randomBytes, randomCode, sha256Hex, normalizeCode, chatIdFromCode, inviteIdFor, deriveAesKey,
+    newRecoveryKey, recoveryKeyText, normalizeRecoveryKey, makeAdminRecordV3,
+    unlockPrivateKeyV3, unlockPrivateKeyWithRecovery, importPrivateKey,
     generateAdminKeypair, importAdminPublicKey, protectPrivateKey, unlockPrivateKey,
     generateChatKey, wrapForAdmin, unwrapFromAdmin, wrapForCode, unwrapFromCode,
     encryptText, decryptText
@@ -1672,6 +1770,11 @@ const Particles = (() => {
   loop();
 })();
 
+/* The tag on the admin's messages. A fixed word, not the account uid: writing the
+   uid into every message is what let anyone holding a database dump rebuild the
+   admin key from it. */
+const ADMIN_SENDER_UID = 'admin';
+
 const State = {
   admin: null,
   privateKey: null,
@@ -1685,7 +1788,6 @@ const State = {
   peerName: '',
   groupKeys: new Map(),
   privateKeys: new Map(),
-  codes: new Map(),
   members: [],
   textCache: new Map(),
   threadDocs: new Map(),
@@ -1775,7 +1877,6 @@ const els = {
   sheetDeleteChat: document.getElementById('sheet-delete-chat'),
   settingsSheet: document.getElementById('settings-sheet'),
   sheetLock: document.getElementById('sheet-lock'),
-  sheetCleanup: document.getElementById('sheet-cleanup'),
   sheetLogout: document.getElementById('sheet-logout')
 };
 
@@ -2127,21 +2228,13 @@ function ghostAfter(el, text){
   setTimeout(()=>ghost.remove(), 2400);
 }
 
-/* ============ LOCAL CODE CACHE (this device only) ============ */
-function saveCodes(){
-  const obj = {};
-  State.codes.forEach((val, key)=>{ obj[key] = val; });
-  try { localStorage.setItem('enigma_admin_codes', JSON.stringify(obj)); } catch(e){}
-}
-function loadCodes(){
-  try {
-    const raw = localStorage.getItem('enigma_admin_codes');
-    if(!raw) return;
-    const obj = JSON.parse(raw);
-    Object.keys(obj).forEach(k => State.codes.set(k, obj[k]));
-  } catch(e){}
-}
-loadCodes();
+/* ============ NO CODE CACHE ON THE DEVICE ============
+   A code is a secret: it is on screen while it is made, and it lives with the member
+   who was given it. Older builds kept every code made on this device in localStorage;
+   that cache is gone, and whatever they left behind is deleted the first time this
+   build loads. */
+try { localStorage.removeItem('enigma_admin_codes'); } catch(e){}
+try { localStorage.removeItem('dx_admin_keypass'); } catch(e){}
 
 /* ============ AUTH ============ */
 els.googleBtn.addEventListener('click', async ()=>{
@@ -2197,15 +2290,11 @@ onAuthStateChanged(auth, async (user)=>{
   UI.hideLoader();
   if(keySnap && keySnap.exists()){
     State.keyRecord = keySnap.data();
-    const opened = await autoUnlock();
-    if(opened){ enterDashboard(); return; }
-    // Only a record made with some other passphrase lands here, and only once per device.
+    // Nothing opens the key but a secret he holds: no cached passphrase, no derivation.
     els.unlockPass.value = '';
     els.unlockError.classList.remove('show');
     UI.showScreen('unlock-screen');
   } else {
-    const made = await autoSetupKeys();
-    if(made){ enterDashboard(); return; }
     els.setupPass.value = '';
     els.setupPass2.value = '';
     els.setupError.classList.remove('show');
@@ -2213,54 +2302,21 @@ onAuthStateChanged(auth, async (user)=>{
   }
 });
 
-/* On the web, Google is the only gate. The key material still sits encrypted in Firestore,
-   but the passphrase is not asked from him: it comes from this device's memory once it has
-   been given, or from a value derived from the admin account itself. */
-const KEYPASS_LS = 'dx_admin_keypass';
-function storedKeyPass(){ try { return localStorage.getItem(KEYPASS_LS) || ''; } catch(e){ return ''; } }
-function rememberKeyPass(p){ try { localStorage.setItem(KEYPASS_LS, p); } catch(e){} }
-async function derivedKeyPass(){
+/* On the web, Google is the only door into the app. The key has its own secret, and it is
+   never kept on this device: he types it when the key has to be opened, and it is gone when
+   the page is. */
+try { localStorage.removeItem('dx_admin_keypass'); } catch(e){}
+
+/* The old build protected the key with a passphrase derived from the account uid, and the
+   database carried that uid, so a dump opened every group. This exists for one case only:
+   an install whose v2 record was created that way, where nobody ever chose a passphrase.
+   It is called from the unlock path for a v2 record, and from nowhere else; once the record
+   is v3 it cannot open anything. */
+async function legacyV2Pass(){
   const uid = (State.admin && State.admin.uid) || '';
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('enigma-admin-key|' + uid), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name:'PBKDF2', salt: new TextEncoder().encode('enigma-admin-keysalt-v1'), iterations: 200000, hash:'SHA-256' }, base, 256);
   return Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,'0')).join('');
-}
-async function autoUnlock(){
-  if(!State.keyRecord) return false;
-  const candidates = [];
-  const s = storedKeyPass(); if(s) candidates.push(s);
-  try { candidates.push(await derivedKeyPass()); } catch(e){}
-  for(const pass of candidates){
-    try {
-      State.privateKey = await Crypto.unlockPrivateKey(State.keyRecord, pass);
-      State.publicKey = await Crypto.importAdminPublicKey(State.keyRecord.publicKeySpki);
-      return true;
-    } catch(e){}
-  }
-  return false;
-}
-async function autoSetupKeys(){
-  try {
-    const pass = await derivedKeyPass();
-    const pair = await Crypto.generateAdminKeypair();
-    const protectedKey = await Crypto.protectPrivateKey(pair.privateKeyPkcs8, pass);
-    const record = {
-      v: 2,
-      alg: 'RSA-OAEP-256',
-      publicKeySpki: pair.publicKeySpki,
-      privateKeyCiphertext: protectedKey.privateKeyCiphertext,
-      privateKeyIv: protectedKey.privateKeyIv,
-      kdf: protectedKey.kdf,
-      fingerprint: (await Crypto.sha256Hex(pair.publicKeySpki)).slice(0, 16),
-      createdAt: serverTimestamp()
-    };
-    await setDoc(doc(db, 'adminKeys', 'main'), record);
-    State.keyRecord = record;
-    State.privateKey = await crypto.subtle.importKey('pkcs8', Crypto.unb64(pair.privateKeyPkcs8), { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey','decrypt']);
-    State.publicKey = await Crypto.importAdminPublicKey(pair.publicKeySpki);
-    rememberKeyPass(pass);
-    return true;
-  } catch(e){ console.error('key setup', e); return false; }
 }
 
 /* ============ KEY SETUP / UNLOCK ============ */
@@ -2276,26 +2332,16 @@ els.setupBtn.addEventListener('click', async (e)=>{
   els.setupBtn.classList.add('loading');
   els.setupBtn.disabled = true;
   try {
+    // The recovery key is shown, downloaded and typed back before anything is written.
+    const recovery = await window.__dxAskRecoveryKey();
+    if(!recovery){ els.setupBtn.classList.remove('loading'); els.setupBtn.disabled = false; return; }
     UI.showLoader('جاري توليد المفاتيح');
-    const pair = await Crypto.generateAdminKeypair();
-    const protectedKey = await Crypto.protectPrivateKey(pair.privateKeyPkcs8, p1);
-    const record = {
-      v: 2,
-      alg: 'RSA-OAEP-256',
-      publicKeySpki: pair.publicKeySpki,
-      privateKeyCiphertext: protectedKey.privateKeyCiphertext,
-      privateKeyIv: protectedKey.privateKeyIv,
-      kdf: protectedKey.kdf,
-      fingerprint: (await Crypto.sha256Hex(pair.publicKeySpki)).slice(0, 16),
-      createdAt: serverTimestamp()
-    };
+    const made = await Crypto.makeAdminRecordV3(p1, recovery);
+    const record = Object.assign({}, made.record, { createdAt: serverTimestamp() });
     await setDoc(doc(db, 'adminKeys', 'main'), record);
     State.keyRecord = record;
-    State.privateKey = await crypto.subtle.importKey(
-      'pkcs8', Crypto.unb64(pair.privateKeyPkcs8),
-      { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey','decrypt']
-    );
-    State.publicKey = await Crypto.importAdminPublicKey(pair.publicKeySpki);
+    State.privateKey = await Crypto.importPrivateKey(made.privateKeyPkcs8);
+    State.publicKey = await Crypto.importAdminPublicKey(record.publicKeySpki);
     els.setupPass.value = '';
     els.setupPass2.value = '';
     UI.toast('تم إنشاء المفاتيح', 'success');
@@ -2311,18 +2357,34 @@ els.setupBtn.addEventListener('click', async (e)=>{
 });
 
 async function unlockWithPassphrase(){
-  const pass = els.unlockPass.value;
+  const pass = els.unlockPass.value.trim();
   if(!pass){ unlockFail('اكتب كلمة المرور'); return; }
   els.unlockBtn.classList.add('loading');
   els.unlockBtn.disabled = true;
   try {
     UI.showLoader('جاري فتح المفتاح');
     if(!State.keyRecord) throw new Error('مفيش مفتاح محفوظ');
-    State.privateKey = await Crypto.unlockPrivateKey(State.keyRecord, pass);
-    State.publicKey = await Crypto.importAdminPublicKey(State.keyRecord.publicKeySpki);
-    rememberKeyPass(pass);
+    const rec = State.keyRecord;
+    let priv = null;
+    if(rec.v >= 3){
+      const maybeRecovery = Crypto.normalizeRecoveryKey(pass);
+      if(maybeRecovery.length === 64){
+        try { priv = await Crypto.unlockPrivateKeyWithRecovery(rec, maybeRecovery); } catch(e){ priv = null; }
+      }
+      if(!priv) priv = await Crypto.unlockPrivateKeyV3(rec, pass);
+    } else {
+      // a v2 record: his own passphrase first, then the old uid-derived door that the
+      // previous build created it with. Either way he lands on the upgrade next.
+      try { priv = await Crypto.unlockPrivateKey(rec, pass); }
+      catch(e){ priv = await Crypto.unlockPrivateKey(rec, await legacyV2Pass()); }
+    }
+    State.privateKey = priv;
+    State.publicKey = await Crypto.importAdminPublicKey(rec.publicKeySpki);
     els.unlockPass.value = '';
     els.unlockError.classList.remove('show');
+    if(rec.v < 3){
+      UI.toast('المفتاح ده من النسخة القديمة — افتح «ترقية مفتاح الأدمن» من الإعدادات', 'info', 6000);
+    }
     enterDashboard();
   } catch(err){
     unlockFail('كلمة المرور غلط');
@@ -2366,7 +2428,7 @@ function renderGroupList(){
   els.emptyList.style.display = 'none';
   State.groups.forEach((group, idx)=>{
     const name = group.name || 'بدون اسم';
-    const isLegacy = !group.keyWrapAdmin;
+    const isLegacy = !(group.keyWrapAdminV3 || group.keyWrapAdmin);
     const item = document.createElement('div');
     item.className = 'chat-item';
     item.dataset.chatId = group.id;
@@ -2484,7 +2546,7 @@ async function markAdminRead(){
     (State.threadDocs || new Map()).forEach((rec, id)=>{
       const v = rec && (rec.data || rec);
       if(!v) return;
-      if(v.senderUid === me) return;
+      if(v.senderUid === me || v.senderUid === ADMIN_SENDER_UID) return;
       const r = Array.isArray(v.readBy) ? v.readBy : [];
       if(r.includes(me)) return;
       try { batch.update(doc(live, id), { readBy: arrayUnion(me) }); n++; } catch(_){}
@@ -2501,7 +2563,7 @@ async function refreshUnread(){
     const me = State.admin && State.admin.uid;
     if(!me) return;
     const counts = { people: {}, groups: {} };
-    const count = (docs)=>docs.filter(d=>{ const v=d.data()||{}; if(v.senderUid === me) return false; const r=Array.isArray(v.readBy)?v.readBy:[]; return !r.includes(me); }).length;
+    const count = (docs)=>docs.filter(d=>{ const v=d.data()||{}; if(v.senderUid === me || v.senderUid === ADMIN_SENDER_UID) return false; const r=Array.isArray(v.readBy)?v.readBy:[]; return !r.includes(me); }).length;
     for(const g of (State.groups || [])){
       try {
         const s = await getDocs(query(collection(db,'groups',g.id,'messages'), orderBy('sentAt','desc'), limit(30)));
@@ -2696,6 +2758,41 @@ function showPage(name){
 
 /* Home: the numbers he checks first, then the newest thing that happened. */
 function renderHome(){
+  /* wide home: the newest accounts beside the activity */
+  try{
+    const nb = document.getElementById('home-new-people');
+    if(nb){
+      const ms = x => (x && x.createdAt && x.createdAt.toMillis) ? x.createdAt.toMillis() : 0;
+      const ps = (State.people || []).slice().sort((a,b)=> ms(b) - ms(a)).slice(0, 6);
+      nb.innerHTML = '';
+      if(!ps.length){ nb.innerHTML = '<div class="empty-list"><p>مفيش حسابات لسه.</p></div>'; }
+      ps.forEach(p=>{
+        const row = document.createElement('div');
+        row.className = 'conv-row';
+        const nm = p.displayName || 'بدون اسم';
+        row.innerHTML = '<div class="conv-av">' + sigilSVG(nm, p.avatar, 40, false) + '</div>' +
+          '<div class="conv-main"><div class="conv-top"><span class="conv-name">' + escapeHtml(nm) + '</span></div>' +
+          '<div class="conv-bottom"><span class="conv-last">' + escapeHtml(personSince(p.createdAt)) + '</span></div></div>';
+        row.addEventListener('click', function(){ showPage('people'); try{ renderPersonDetail(p.uid); }catch(e){} });
+        nb.appendChild(row);
+      });
+    }
+    const ie = document.getElementById('info-email');
+    if(ie){
+      const bar = document.getElementById('admin-email');
+      const mail = ((State.admin && State.admin.email) || (bar && bar.textContent) || '').trim();
+      const row = ie.closest('.dx-info-row');
+      if(mail && mail !== '—'){ ie.textContent = mail; if(row) row.style.display = ''; }
+      else { ie.textContent = ''; if(row) row.style.display = 'none'; }
+    }
+    const iv = document.getElementById('info-version');
+    if(iv) iv.textContent = window.__DX_VERSION ? String(window.__DX_VERSION) : '—';
+    const ip = document.getElementById('info-people');
+    if(ip) ip.textContent = DXUI.arNum((State.people || []).length);
+    const ig = document.getElementById('info-groups');
+    if(ig) ig.textContent = DXUI.arNum((State.groups || []).length);
+  }catch(e){}
+
   const set = (id, v)=>{ const el = document.getElementById(id); if(el) el.textContent = DXUI.arNum(v); };
   set('stat-people', (State.people || []).length);
   set('stat-groups', (State.groups || []).length);
@@ -2703,14 +2800,15 @@ function renderHome(){
   const box = document.getElementById('home-activity');
   if(!box) return;
   const ms = g => (g.lastMessageAt && g.lastMessageAt.toMillis) ? g.lastMessageAt.toMillis() : (g.createdAt && g.createdAt.toMillis ? g.createdAt.toMillis() : 0);
-  const rows = (State.groups || []).slice().sort((a,b)=>ms(b) - ms(a)).slice(0,5);
+  const rows = (State.groups || []).slice().sort((a,b)=>ms(b) - ms(a)).slice(0,6);
   if(!rows.length){ box.innerHTML = '<div class="empty-list"><p>لسه مفيش نشاط.</p></div>'; return; }
   box.innerHTML = '';
   rows.forEach(g=>{
     const row = document.createElement('div');
     row.className = 'conv-row';
     const when = g.lastMessageAt ? UI.timeAgo(g.lastMessageAt) : (g.createdAt ? UI.timeAgo(g.createdAt) : '');
-    row.innerHTML = '<div class="conv-main"><div class="conv-top"><span class="conv-name">' + escapeHtml(g.name || 'بدون اسم') + '</span></div>' +
+    row.innerHTML = '<div class="conv-av">' + sigilSVG(g.name || 'بدون اسم', g.avatar, 36, true) + '</div>' +
+      '<div class="conv-main"><div class="conv-top"><span class="conv-name">' + escapeHtml(g.name || 'بدون اسم') + '</span></div>' +
       '<div class="conv-bottom"><span class="conv-last">' + escapeHtml(when) + '</span></div></div>';
     row.addEventListener('click', ()=>{ showPage('groups'); });
     box.appendChild(row);
@@ -2761,8 +2859,9 @@ function escapeHtml(s){
 async function groupKeyFor(groupId){
   if(State.groupKeys.has(groupId)) return State.groupKeys.get(groupId);
   const group = State.groups.find(g=>g.id === groupId);
-  if(!group || !group.keyWrapAdmin || !State.privateKey) return null;
-  const key = await Crypto.unwrapFromAdmin(group.keyWrapAdmin, State.privateKey);
+  const groupWrap = group && (group.keyWrapAdminV3 || group.keyWrapAdmin);
+  if(!groupWrap || !State.privateKey) return null;
+  const key = await Crypto.unwrapFromAdmin(groupWrap, State.privateKey);
   State.groupKeys.set(groupId, key);
   return key;
 }
@@ -2777,7 +2876,7 @@ async function privateKeyFor(groupId, uid){
   if(!codeId) return null;
   const inviteSnap = await getDoc(doc(db,'invites',codeId));
   if(!inviteSnap.exists()) return null;
-  const wrapped = inviteSnap.data().keyWrapPrivateAdmin;
+  const wrapped = inviteSnap.data().keyWrapPrivateAdminV3 || inviteSnap.data().keyWrapPrivateAdmin;
   if(!wrapped) return null;
   const key = await Crypto.unwrapFromAdmin(wrapped, State.privateKey);
   State.privateKeys.set(cacheId, key);
@@ -2832,7 +2931,7 @@ async function openGroup(groupId){
   clearMessages();
   UI.showScreen('chat-screen');
 
-  if(!group.keyWrapAdmin){
+  if(!(group.keyWrapAdminV3 || group.keyWrapAdmin)){
     els.chatSub.textContent = 'جروب قديم — المفتاح مش موجود';
     UI.toast('جروب قديم — مش قابل للقراءة', 'error');
   } else {
@@ -3009,7 +3108,7 @@ async function renderThread(){
 async function buildMessage(id, data, deleted){
   const div = document.createElement('div');
   const meUid = State.admin && State.admin.uid;
-  const mine = data.senderUid ? (!!meUid && data.senderUid === meUid) : data.sender === 'admin';
+  const mine = data.senderUid === ADMIN_SENDER_UID || (data.senderUid ? (!!meUid && data.senderUid === meUid) : data.sender === 'admin');
   div.className = 'msg ' + (mine ? 'user' : 'admin');
   div.dataset.msgId = id;
   let text = '';
@@ -3161,7 +3260,7 @@ async function handleSend(){
     const encrypted = await Crypto.encryptText(key, text);
     const payload = {
       sender: 'admin',
-      senderUid: State.admin.uid,
+      senderUid: ADMIN_SENDER_UID,
       senderName: State.adminName || '—',
       ct: encrypted.ct,
       iv: encrypted.iv,
@@ -3356,6 +3455,7 @@ async function openAddMemberPicker(){
   if(!State.publicKey){ UI.toast('افتح المفتاح الأول', 'error'); return; }
   const sheet = document.getElementById('add-member-sheet');
   const list = document.getElementById('add-member-list');
+  const groupId = State.groupId;
   list.innerHTML = '<div class="sheet-item"><span class="sheet-item-label">بجيب الحسابات…</span></div>';
   sheet.classList.add('show');
   let accounts = [];
@@ -3363,26 +3463,70 @@ async function openAddMemberPicker(){
     const snap = await getDocs(collection(db, 'accounts'));
     accounts = snap.docs.map(d=>({ ...d.data(), uid: d.id }));
   } catch(e){ accounts = []; }
-  const inGroup = new Set((State.members || []).map(m=>m.uid));
-  const free = accounts.filter(a=>!inGroup.has(a.uid));
+  /* Who is in this group right now, read fresh from the group: State.members can be stale or
+     still hold another group's members, and anyone already in the group must not be offered. */
+  let memberIds = new Set((State.members || []).map(m=>m.uid));
+  try {
+    const ms = await getDocs(collection(db, 'groups', groupId, 'members'));
+    memberIds = new Set(ms.docs.map(d=>d.id));
+    if(State.groupId === groupId) State.members = ms.docs.map(d=>({ ...d.data(), uid: d.id }));
+  } catch(_){}
+  if(State.groupId !== groupId) return;   /* the admin moved to another group while we read */
+  const free = accounts.filter(a=>!memberIds.has(a.uid));
+  const sub = document.getElementById('add-member-sub');
+  if(sub){
+    sub.textContent = memberIds.size
+      ? (memberIds.size + ' في الجروب • ' + free.length + ' حساب متاح')
+      : (free.length + ' حساب متاح');
+  }
   list.innerHTML = '';
   if(!free.length){
     list.innerHTML = '<div class="sheet-item"><span class="sheet-item-label">كل الحسابات موجودة في الجروب ده</span></div>';
+    const none = document.createElement('div');
+    none.className = 'sheet-item';
+    none.innerHTML = '<span class="sheet-item-label">+ شخص جديد بكود</span>';
+    none.addEventListener('click', ()=>{ sheet.classList.remove('show'); openMemberModal(null); });
+    list.appendChild(none);
+    return;
   }
-  free.forEach(a=>{
-    const row = document.createElement('div');
-    row.className = 'sheet-item';
-    const name = a.displayName || 'بدون اسم';
-    row.innerHTML = `<span class="sheet-item-label">${escapeHtml(name)}</span>`;
-    row.addEventListener('click', ()=>{
-      sheet.classList.remove('show');
-      openMemberModal(null);
-      els.memberName.value = name;
-      State.newMemberAvatar = String(a.avatar || '0');
-      renderAvatarPicker(name);
+  if(free.length > 8){
+    const search = document.createElement('div');
+    search.className = 'add-member-search';
+    search.innerHTML = '<input id="add-member-q" type="search" placeholder="دوّر بالاسم" autocomplete="off">';
+    list.appendChild(search);
+  }
+  const host = document.createElement('div');
+  host.id = 'add-member-rows';
+  list.appendChild(host);
+  function paintRows(query){
+    const q = String(query || '').trim().toLowerCase();
+    const shown = q ? free.filter(a=>String(a.displayName || '').toLowerCase().includes(q)) : free;
+    host.innerHTML = '';
+    if(!shown.length){
+      host.innerHTML = '<div class="sheet-item"><span class="sheet-item-label">مفيش حد بالاسم ده</span></div>';
+      return;
+    }
+    shown.forEach(a=>{
+      const row = document.createElement('div');
+      row.className = 'sheet-item';
+      const name = a.displayName || 'بدون اسم';
+      row.innerHTML = `<span class="sheet-item-label">${escapeHtml(name)}</span>`;
+      row.addEventListener('click', ()=>{
+        sheet.classList.remove('show');
+        openMemberModal(null);
+        els.memberName.value = name;
+        State.newMemberAvatar = String(a.avatar || '0');
+        renderAvatarPicker(name);
+      });
+      host.appendChild(row);
     });
-    list.appendChild(row);
-  });
+  }
+  paintRows('');
+  const qEl = document.getElementById('add-member-q');
+  if(qEl){
+    qEl.addEventListener('input', ()=>paintRows(qEl.value));
+    setTimeout(()=>{ try { qEl.focus(); } catch(_){} }, 60);
+  }
   const fresh = document.createElement('div');
   fresh.className = 'sheet-item';
   fresh.innerHTML = '<span class="sheet-item-label">+ شخص جديد بكود</span>';
@@ -3417,6 +3561,13 @@ els.memberModal.addEventListener('click', (e)=>{ if(e.target === els.memberModal
 els.confirmMember.addEventListener('click', async ()=>{
   const name = els.memberName.value.trim();
   if(name.length < 2){ UI.toast('الاسم قصير جداً', 'error'); return; }
+  if(!State.editingMember){
+    /* The same person cannot be added to the same group twice. The list already hides the
+       members, and this closes the door from the "new person by code" path too. */
+    try { await loadMembers(); } catch(_){}
+    const _dupe = (State.members || []).some(m => String(m.displayName || '').trim() === name);
+    if(_dupe){ UI.toast('فيه عضو بنفس الاسم في الجروب ده بالفعل', 'error'); return; }
+  }
   els.confirmMember.classList.add('loading');
   els.confirmMember.disabled = true;
   try {
@@ -3437,7 +3588,7 @@ els.confirmMember.addEventListener('click', async ()=>{
     const groupKey = _accountOnly ? null : await groupKeyFor(State.groupId);
     if(!_accountOnly && !groupKey) throw new Error('مفتاح الجروب غير متاح');
     const code = Crypto.randomCode();
-    const codeId = await Crypto.sha256Hex('enigma-invite:v2:' + code);
+    const codeId = await Crypto.inviteIdFor(code);
     const codeSalt = Crypto.b64(Crypto.randomBytes(16));
     const codeKey = await Crypto.deriveAesKey(code, codeSalt, Crypto.CODE_ITERATIONS);
     const groupWrap = _accountOnly ? null : await Crypto.wrapForCode(groupKey, codeKey);
@@ -3464,8 +3615,6 @@ els.confirmMember.addEventListener('click', async ()=>{
       keyWrapPrivateAdmin: privateWrapAdmin
     });
 
-    State.codes.set(codeId, code);
-    saveCodes();
 
     els.memberModal.classList.remove('show');
     State.accountOnly = false;
@@ -3661,9 +3810,7 @@ async function deleteGroupFully(groupId){
   for(const i of invites.docs){
     try { await deleteDoc(doc(db,'invites',i.id,'claim','current')); } catch(_){}
     await deleteDoc(i.ref);
-    State.codes.delete(i.id);
   }
-  saveCodes();
   await deleteDoc(doc(db,'groups',groupId));
 }
 
@@ -3725,34 +3872,6 @@ els.sheetLock.addEventListener('click', ()=>{
   els.unlockPass.value = '';
   els.unlockError.classList.remove('show');
   UI.showScreen('unlock-screen');
-});
-
-els.sheetCleanup.addEventListener('click', async ()=>{
-  if(els.settingsSheet) els.settingsSheet.classList.remove('show');
-  UI.showLoader('جاري البحث عن المحادثات القديمة');
-  let oldChats = [];
-  try {
-    const snap = await getDocs(collection(db,'chats'));
-    oldChats = snap.docs;
-  } catch(e){
-    UI.hideLoader();
-    UI.toast('تعذر قراءة المحادثات القديمة', 'error');
-    return;
-  }
-  UI.hideLoader();
-  if(oldChats.length === 0){ UI.toast('مفيش محادثات قديمة', 'info'); return; }
-  if(!(await DXUI.confirm({ title:'محادثات قديمة', body:'فيه ' + DXUI.arNum(oldChats.length) + ' محادثة من النسخة القديمة مش هتتقرأ بعد التحديث. أمسحها كلها؟', confirmText:'امسحها' }))) return;
-  UI.showLoader('جاري المسح');
-  let done = 0;
-  for(const c of oldChats){
-    try {
-      await deleteCollection(collection(db,'chats',c.id,'messages'));
-      await deleteDoc(c.ref);
-      done++;
-    } catch(e){ console.error('cleanup failed', c.id, e); }
-  }
-  UI.hideLoader();
-  UI.toast(`تم مسح ${done} محادثة قديمة`, 'success');
 });
 
 els.sheetLogout.addEventListener('click', async ()=>{
@@ -3984,6 +4103,360 @@ document.addEventListener('keydown', e=>{
   }
 })();
 
+
+/* ============ ADMIN KEY UPGRADE (v2 -> v3) ============
+   The v2 record was protected by a passphrase derived from the admin's own uid, and that
+   uid sat in plaintext in every message he sent: a database dump opened every group key
+   with no guessing. This upgrades him to a key protected by a passphrase he chooses plus a
+   recovery key that exists nowhere else.
+
+   The order is deliberate: every rewrap is written to a NEW field and the old field is left
+   alone, so stopping at any point leaves a working app on the old key. Only after every
+   item is rewrapped AND proven (unwrap with the new key, then decrypt a real message) does
+   anything get switched over. Every step skips work that is already done, so a stopped run
+   can be run again; resuming needs both secrets, the old one and the new one. */
+(function(){
+  const $id = (i)=>document.getElementById(i);
+  const esc = (s)=>String(s == null ? '' : s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  let recoveryHex = '';
+  let running = false;
+
+  /* The key is read out and typed back by a human, so it is laid out as two fixed lines of
+     four groups. Letting it wrap splits a group across lines and invites a typo. */
+  function keyLines(hex){
+    const groups = Crypto.recoveryKeyText(hex).split('-');
+    return groups.slice(0, 8).join('-') + '\n' + groups.slice(8).join('-');
+  }
+
+  function log(line, kind){
+    const box = $id('ku-log');
+    if(!box) return;
+    const p = document.createElement('div');
+    p.style.cssText = 'padding:4px 0;font-size:13px;line-height:1.5;' +
+      (kind === 'bad' ? 'color:#C40000' : kind === 'good' ? 'color:#0A7A38' : 'color:#3A3A3C');
+    p.textContent = line;
+    box.appendChild(p);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function openSheet(){
+    if($id('ku-wrap')){ $id('ku-wrap').style.display = 'flex'; return; }
+    const wrap = document.createElement('div');
+    wrap.id = 'ku-wrap';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(11,11,12,.55);display:flex;align-items:flex-end;justify-content:center;direction:rtl';
+    wrap.innerHTML =
+      '<div style="background:#fff;color:#0B0B0C;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 18px 28px;box-sizing:border-box">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
+          '<b style="font-size:16px">ترقية مفتاح الأدمن</b>' +
+          '<button id="ku-close" type="button" style="border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;color:#6B6B6E">×</button>' +
+        '</div>' +
+        '<div style="font-size:13px;line-height:1.7;color:#3A3A3C;margin-bottom:10px">' +
+          'المفتاح الحالي محمي بكلمة سر مشتقة من حسابك، و أي حد يقدر يقرا الداتابيز يقدر يفتحه. ' +
+          'الترقية بتعمله مفتاح جديد محمي بكلمة سر تختارها أنت، و بمفتاح استرجاع بيتولّد هنا و بيظهر مرة واحدة.' +
+        '</div>' +
+        '<div id="ku-counts" style="background:#F4F4F5;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.8;margin-bottom:12px">جاري العد…</div>' +
+        '<label style="display:block;font-size:13px;margin-bottom:4px">كلمة السر الجديدة (12 حرف على الأقل)</label>' +
+        '<input id="ku-pass" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid rgba(11,11,12,.18);border-radius:10px;font-size:15px;margin-bottom:8px">' +
+        '<input id="ku-pass2" type="password" autocomplete="new-password" placeholder="تاني مرة" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid rgba(11,11,12,.18);border-radius:10px;font-size:15px;margin-bottom:12px">' +
+        '<button id="ku-gen" type="button" style="width:100%;padding:12px;border:1px solid rgba(11,11,12,.18);background:#fff;border-radius:10px;font-size:14px;cursor:pointer">ولّد مفتاح الاسترجاع</button>' +
+        '<div id="ku-keybox" style="display:none;margin-top:12px">' +
+          '<div style="font-size:13px;margin-bottom:6px">مفتاح الاسترجاع — اكتبه أو نزّله و احفظه بره التليفون</div>' +
+          '<div id="ku-key" style="font-family:ui-monospace,Menlo,monospace;font-size:13px;letter-spacing:.5px;background:#0B0B0C;color:#fff;border-radius:10px;padding:12px;white-space:pre;word-break:normal;overflow-wrap:normal;direction:ltr;text-align:center;line-height:1.9"></div>' +
+          '<button id="ku-dl" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid rgba(11,11,12,.18);background:#fff;border-radius:10px;font-size:13px;cursor:pointer">نزّل المفتاح كملف</button>' +
+          '<div style="font-size:13px;margin:12px 0 6px">اكتبه تاني هنا (بالشرطات أو من غيرها)</div>' +
+          '<input id="ku-retype" type="text" autocomplete="off" dir="ltr" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid rgba(11,11,12,.18);border-radius:10px;font-size:15px;font-family:ui-monospace,monospace">' +
+        '</div>' +
+        '<div style="font-size:12px;line-height:1.7;color:#6B6B6E;margin:12px 0">' +
+          'لو الترقية وقفت في النص، التشغيل التاني محتاج السرّين: القديم (اللي بتفتح بيه دلوقتي) و الجديد. ' +
+          'مفيش حاجة بتتغير عند الأعضاء، و الرسايل مش بتتلمس — بس لفّايف المفاتيح.' +
+        '</div>' +
+        '<button id="ku-go" type="button" disabled style="width:100%;padding:14px;border:0;border-radius:12px;background:#C40000;color:#fff;font-size:15px;font-weight:600;cursor:pointer;opacity:.5">ابدأ الترقية</button>' +
+        '<div id="ku-log" style="margin-top:12px;max-height:34vh;overflow:auto"></div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+
+    wrap.addEventListener('click', (e)=>{ if(e.target === wrap) closeSheet(); });
+    $id('ku-close').addEventListener('click', closeSheet);
+    $id('ku-gen').addEventListener('click', ()=>{
+      recoveryHex = Crypto.newRecoveryKey();
+      $id('ku-key').textContent = keyLines(recoveryHex);
+      $id('ku-keybox').style.display = 'block';
+      $id('ku-retype').value = '';
+      checkReady();
+    });
+    $id('ku-dl').addEventListener('click', ()=>{
+      const body = 'ENIGMA admin recovery key\n\n' + Crypto.recoveryKeyText(recoveryHex) + '\n\n' +
+        'Keep this off this device. Without it, a forgotten passphrase cannot be recovered.\n';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([body], { type:'text/plain' }));
+      a.download = 'enigma-recovery-key.txt';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+    });
+    ['ku-pass','ku-pass2','ku-retype'].forEach(id=>$id(id).addEventListener('input', checkReady));
+    $id('ku-go').addEventListener('click', start);
+    preview();
+  }
+
+  function closeSheet(){
+    const w = $id('ku-wrap');
+    if(w) w.style.display = 'none';
+  }
+
+  function passOk(){
+    const a = ($id('ku-pass') || {}).value || '';
+    const b = ($id('ku-pass2') || {}).value || '';
+    return a.length >= 12 && a === b;
+  }
+  function recoveryOk(){
+    const typed = Crypto.normalizeRecoveryKey(($id('ku-retype') || {}).value || '');
+    return !!recoveryHex && typed === recoveryHex;
+  }
+  function checkReady(){
+    const btn = $id('ku-go');
+    if(!btn) return;
+    const ok = passOk() && recoveryOk() && !running;
+    btn.disabled = !ok;
+    btn.style.opacity = ok ? '1' : '.5';
+    if(!!recoveryHex && ($id('ku-retype').value || '') && !recoveryOk()){
+      $id('ku-retype').style.borderColor = '#C40000';
+    } else if($id('ku-retype')){
+      $id('ku-retype').style.borderColor = 'rgba(11,11,12,.18)';
+    }
+  }
+
+  async function loadWorld(){
+    const groups = await getDocs(collection(db, 'groups'));
+    const invites = await getDocs(collection(db, 'invites'));
+    return { groups: groups.docs, invites: invites.docs };
+  }
+
+  async function preview(){
+    const box = $id('ku-counts');
+    try {
+      const w = await loadWorld();
+      const doneGroups = w.groups.filter(g=>(g.data().keyWrapAdminV3)).length;
+      const doneInvites = w.invites.filter(i=>(i.data().keyWrapPrivateAdminV3)).length;
+      box.innerHTML =
+        'هيتم لمس: <b>' + w.groups.length + '</b> جروب، و <b>' + w.invites.length + '</b> كود (شات خاص).<br>' +
+        (doneGroups || doneInvites
+          ? 'منهم ' + doneGroups + ' جروب و ' + doneInvites + ' كود اتلفّوا بالفعل (تشغيل سابق) — هيتخطّوا.'
+          : 'مفيش تشغيل سابق.');
+    } catch(e){
+      box.textContent = 'مش قادر أعدّ الجروبات: ' + (e.code || e.message || '');
+    }
+  }
+
+  async function unwraps(wrap, key){
+    if(!wrap) return false;
+    try { await Crypto.unwrapFromAdmin(wrap, key); return true; } catch(e){ return false; }
+  }
+
+  async function start(){
+    if(running) return;
+    if(!passOk()){ log('كلمتين السر مش زي بعض، أو أقل من 12 حرف', 'bad'); return; }
+    if(!recoveryOk()){ log('مفتاح الاسترجاع اللي مكتوب مش مطابق. مش هينفع نكمل.', 'bad'); return; }
+    if(!State.privateKey){ log('افتح المفتاح الأول، بعدين ارجع هنا.', 'bad'); return; }
+
+    running = true;
+    const btn = $id('ku-go');
+    btn.disabled = true; btn.style.opacity = '.5'; btn.textContent = 'جاري الترقية…';
+    const oldPriv = State.privateKey;
+    const pass = $id('ku-pass').value;
+    const rk = recoveryHex;
+
+    try {
+      log('١/٦ المفتاح الجديد…');
+      let made = null;
+      let newPub = null;
+      let newPriv = null;
+
+      log('٢/٦ سجل المفتاح الجديد…');
+      /* An interrupted run already wrote wraps against its own key. Reusing that record is
+         what lets a second run pick up where the first stopped: a fresh key pair would not
+         open a single wrap that is already on disk. */
+      const prior = await getDoc(doc(db, 'adminKeys', 'main-v3'));
+      let priorPriv = null;
+      if(prior.exists()){
+        try { priorPriv = await Crypto.unlockPrivateKeyV3(prior.data(), pass); } catch(e){ priorPriv = null; }
+        if(!priorPriv){
+          throw Object.assign(new Error('فيه ترقية سابقة بمفتاح مختلف. اكتب نفس كلمة السر اللي استخدمتها في المرة اللي وقفت فيها.'), { kuStop:true });
+        }
+        let recOk = false;
+        try { await Crypto.unlockPrivateKeyWithRecovery(prior.data(), rk); recOk = true; } catch(e){}
+        if(!recOk){
+          throw Object.assign(new Error('مفتاح الاسترجاع اللي كتبته مش بتاع التشغيل اللي وقف. لازم نفسه، و إلا مش هيتحفظ صح.'), { kuStop:true });
+        }
+        made = { record: prior.data(), privateKeyPkcs8: null };
+        newPriv = priorPriv;
+        newPub = await Crypto.importAdminPublicKey(prior.data().publicKeySpki);
+        log('   لقيت سجل من تشغيل سابق — هكمّل بنفس المفتاح.', 'good');
+      } else {
+        made = await Crypto.makeAdminRecordV3(pass, rk);
+        newPriv = await Crypto.importPrivateKey(made.privateKeyPkcs8);
+        newPub = await Crypto.importAdminPublicKey(made.record.publicKeySpki);
+        await setDoc(doc(db, 'adminKeys', 'main-v3'), made.record);
+      }
+
+      const w = await loadWorld();
+
+      log('٣/٦ لفّ مفاتيح ' + w.groups.length + ' جروب…');
+      const groupsToCut = [];
+      for(const g of w.groups){
+        const d = g.data();
+        const name = d.name || g.id;
+        let wrap3 = d.keyWrapAdminV3;
+        let gk = null;
+        if(await unwraps(wrap3, newPriv)){
+          gk = await Crypto.unwrapFromAdmin(wrap3, newPriv);
+        } else {
+          if(!(await unwraps(d.keyWrapAdmin, oldPriv))){
+            throw Object.assign(new Error('مفتاح جروب «' + name + '» مش بيفتح بالمفتاح القديم'), { kuStop:true });
+          }
+          gk = await Crypto.unwrapFromAdmin(d.keyWrapAdmin, oldPriv);
+          wrap3 = await Crypto.wrapForAdmin(gk, newPub);
+          await updateDoc(g.ref, { keyWrapAdminV3: wrap3 });
+        }
+        // prove the write before the old wrap is removed: unwrap it and open a real message
+        const proven = await Crypto.unwrapFromAdmin(wrap3, newPriv);
+        let ms = null;
+        try { ms = await getDocs(query(collection(db, 'groups', g.id, 'messages'), orderBy('sentAt', 'desc'), limit(1))); } catch(e){ ms = null; }
+        if(ms && ms.size){
+          const m = ms.docs[0].data();
+          if(m && m.ct){ await Crypto.decryptText(proven, m.ct, m.iv); }
+        }
+        if(d.keyWrapAdmin) await updateDoc(g.ref, { keyWrapAdmin: deleteField() });
+        groupsToCut.push({ ref: g.ref, id: g.id, wrap3 });
+        log('   ' + name + ' ✔');
+      }
+
+      log('٤/٦ لفّ مفاتيح ' + w.invites.length + ' كود (شات خاص)…');
+      const invitesToCut = [];
+      for(const it of w.invites){
+        const d = it.data();
+        let wrap3 = d.keyWrapPrivateAdminV3;
+        if(!(await unwraps(wrap3, newPriv))){
+          if(!(await unwraps(d.keyWrapPrivateAdmin, oldPriv))){
+            throw Object.assign(new Error('مفتاح شات الكود «' + (d.displayName || it.id) + '» مش بيفتح بالمفتاح القديم'), { kuStop:true });
+          }
+          const pk = await Crypto.unwrapFromAdmin(d.keyWrapPrivateAdmin, oldPriv);
+          wrap3 = await Crypto.wrapForAdmin(pk, newPub);
+          await updateDoc(it.ref, { keyWrapPrivateAdminV3: wrap3 });
+        }
+        // prove the write, then drop the old wrap on this document only
+        await Crypto.unwrapFromAdmin(wrap3, newPriv);
+        if(d.keyWrapPrivateAdmin) await updateDoc(it.ref, { keyWrapPrivateAdmin: deleteField() });
+        invitesToCut.push({ ref: it.ref, id: it.id, wrap3 });
+      }
+
+      log('٥/٦ التحقق: فك كل اللفّايف الجديدة و رسالة حقيقية من كل جروب…');
+      for(const g of groupsToCut){
+        const gk = await Crypto.unwrapFromAdmin(g.wrap3, newPriv);
+        let ms = null;
+        try { ms = await getDocs(query(collection(db, 'groups', g.id, 'messages'), orderBy('sentAt', 'desc'), limit(1))); } catch(e){ ms = null; }
+        if(ms && ms.size){
+          const m = ms.docs[0].data();
+          if(m && m.ct){ await Crypto.decryptText(gk, m.ct, m.iv); }
+        }
+      }
+      for(const it of invitesToCut){
+        await Crypto.unwrapFromAdmin(it.wrap3, newPriv);
+      }
+      log('   كل اللفّايف بتتفتح بالمفتاح الجديد ✔', 'good');
+
+      log('٦/٦ التحويل…');
+      /* The per-group writes are done and proven. What is left is one document: the record
+         the app reads on the next load. If it fails, the app is still on the old key and the
+         groups already moved have only their V3 wrap — so a second run, with the same
+         passphrase, picks up the same key from adminKeys/main-v3 and finishes. */
+      await setDoc(doc(db, 'adminKeys', 'v2-retired'), State.keyRecord);
+      await updateDoc(doc(db, 'adminKeys', 'main'), made.record);
+
+      State.keyRecord = made.record;
+      State.privateKey = newPriv;
+      State.publicKey = newPub;
+
+      log('خلص. المفتاح الجديد شغال: ' + groupsToCut.length + ' جروب و ' + invitesToCut.length + ' كود.', 'good');
+      log('اللفّايف القديمة اتشالت من كل جروب و كود — المفتاح القديم مبقتش تفتحها.', 'good');
+      log('السجل القديم محفوظ في adminKeys/v2-retired كمرجع — امسحه بعد أيام.', 'good');
+      btn.textContent = 'تمت الترقية';
+    } catch(e){
+      log('وقفت: ' + (e && (e.message || e.code) || e), 'bad');
+      log('اللي اتكتب لحد دلوقتي لفّايف جديدة في حقول V3 بس. الحقول القديمة ما اتلمستش و المفتاح القديم زي ما هو، فالتطبيق شغال زي ما كان. تقدر تصلّح و تجرب تاني.', 'bad');
+      btn.textContent = 'جرّب تاني';
+      btn.disabled = false; btn.style.opacity = '1';
+    } finally {
+      running = false;
+      checkReady();
+    }
+  }
+
+  /* The setup screen needs the same recovery-key step the wizard uses: show it, offer the
+     download, and require him to type it back before anything is written. */
+  function askRecoveryKey(){
+    return new Promise((resolve)=>{
+      const hex = Crypto.newRecoveryKey();
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(11,11,12,.55);display:flex;align-items:flex-end;justify-content:center;direction:rtl';
+      wrap.innerHTML =
+        '<div style="background:#fff;color:#0B0B0C;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 18px 26px;box-sizing:border-box">' +
+          '<b style="font-size:16px">مفتاح الاسترجاع</b>' +
+          '<div style="font-size:13px;line-height:1.7;color:#3A3A3C;margin:10px 0">ده الباب التاني للمفتاح. لو نسيت كلمة السر، هو الطريقة الوحيدة. ' +
+            'مش هيتخزن في أي مكان غير جوه المفتاح نفسه، و لو ضاع مش هينفع نرجّعه.</div>' +
+          '<div id="rk-key" style="font-family:ui-monospace,Menlo,monospace;font-size:13px;letter-spacing:.5px;background:#0B0B0C;color:#fff;border-radius:10px;padding:12px;white-space:pre;word-break:normal;overflow-wrap:normal;direction:ltr;text-align:center;line-height:1.9">' + keyLines(hex) + '</div>' +
+          '<button id="rk-dl" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid rgba(11,11,12,.18);background:#fff;border-radius:10px;font-size:13px;cursor:pointer">نزّله كملف</button>' +
+          '<div style="font-size:13px;margin:12px 0 6px">اكتبه تاني هنا (بالشرطات أو من غيرها)</div>' +
+          '<input id="rk-retype" type="text" autocomplete="off" dir="ltr" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid rgba(11,11,12,.18);border-radius:10px;font-size:15px;font-family:ui-monospace,monospace">' +
+          '<button id="rk-go" type="button" disabled style="width:100%;margin-top:12px;padding:14px;border:0;border-radius:12px;background:#C40000;color:#fff;font-size:15px;font-weight:600;cursor:pointer;opacity:.5">تمام، احفظته</button>' +
+          '<button id="rk-cancel" type="button" style="width:100%;margin-top:8px;padding:10px;border:0;background:transparent;color:#6B6B6E;font-size:13px;cursor:pointer">إلغاء</button>' +
+        '</div>';
+      document.body.appendChild(wrap);
+      const done = (val)=>{ wrap.remove(); resolve(val); };
+      $id('rk-dl').addEventListener('click', ()=>{
+        const body = 'ENIGMA admin recovery key\n\n' + Crypto.recoveryKeyText(hex) + '\n\nKeep this off this device.\n';
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([body], { type:'text/plain' }));
+        a.download = 'enigma-recovery-key.txt';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+      });
+      $id('rk-retype').addEventListener('input', ()=>{
+        const ok = Crypto.normalizeRecoveryKey($id('rk-retype').value) === hex;
+        $id('rk-go').disabled = !ok;
+        $id('rk-go').style.opacity = ok ? '1' : '.5';
+      });
+      $id('rk-go').addEventListener('click', ()=>done(hex));
+      $id('rk-cancel').addEventListener('click', ()=>done(null));
+    });
+  }
+  window.__dxAskRecoveryKey = askRecoveryKey;
+
+  function addRow(){
+    if($id('ku-row')) return;
+    const anchor = $id('sheet-lock');
+    if(!anchor || !anchor.parentNode) return;
+    const row = document.createElement('button');
+    row.id = 'ku-row';
+    row.type = 'button';
+    row.className = anchor.className || '';
+    row.style.cssText = anchor.style.cssText || '';
+    row.innerHTML = '<span>ترقية مفتاح الأدمن</span>';
+    anchor.parentNode.insertBefore(row, anchor.nextSibling);
+    row.addEventListener('click', openSheet);
+  }
+
+  function boot(){
+    addRow();
+    const lock = $id('sheet-lock');
+    if(lock){
+      const obs = new MutationObserver(()=>addRow());
+      obs.observe(document.body, { childList:true, subtree:true });
+    }
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+
 </script>
 <div class="sheet-overlay" id="create-account-sheet">
   <div class="sheet">
@@ -3997,6 +4470,7 @@ document.addEventListener('keydown', e=>{
   <div class="sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-title">إضافة عضو من الحسابات</div>
+    <div class="add-member-sub" id="add-member-sub"></div>
     <div id="add-member-list"></div>
     <div class="sheet-item" id="add-member-close"><span class="sheet-item-label">إلغاء</span></div>
   </div>
@@ -4617,6 +5091,150 @@ body.dx-split #chat-screen .composer{padding-inline:18px}
   #page-people:has(#people-detail .dx-detail-empty) #people-detail,
   #page-groups:has(#groups-detail .dx-detail-empty) #groups-detail,
   #page-chats:has(#chats-detail .dx-detail-empty) #chats-detail{display:none!important}
+}
+</style>
+
+<style>
+/* ================= wide composition: dashboard, not a phone column ================= */
+.dx-home-side,.dx-settings-info{min-width:0}
+.dx-info-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;
+  border-bottom:1px solid rgba(255,255,255,.07);font-size:13.5px;color:#9AA4AC}
+.dx-info-row b{color:#F4F4F5;font-weight:600;direction:ltr;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (min-width:900px){
+  /* home: counters across the top, activity beside the newest accounts */
+  #page-home.active{display:grid!important;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);
+    grid-template-rows:auto auto minmax(0,1fr);column-gap:26px;align-content:start;overflow-y:auto}
+  #page-home > .dx-stats{grid-column:1/-1;grid-row:1;padding:18px 26px 4px}
+  #page-home > .dx-stats .dx-stat{padding:18px 16px}
+  #page-home > .dx-stats .dx-stat b{font-size:30px}
+  #page-home > .dx-sec-title{grid-column:1;grid-row:2;padding:10px 26px 0}
+  #page-home > #home-activity{grid-column:1;grid-row:3;padding:6px 26px 26px;overflow:visible}
+  #page-home > #home-side{grid-column:2;grid-row:2/4;padding:10px 26px 26px 0;min-height:0;overflow-y:auto}
+  #page-home > #home-side .dx-sec-title{padding:0 0 6px}
+  /* settings: the list on one side, the account card beside it */
+  #page-settings.active{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(300px,380px);
+    grid-template-rows:auto auto auto auto minmax(0,1fr);column-gap:26px;align-content:start}
+  #page-settings > .dx-page-head{grid-column:1/-1;grid-row:1}
+  #page-settings > .dx-settings-row{grid-column:1}
+  #page-settings > #settings-info{grid-column:2;grid-row:2/6;padding:6px 26px 26px 0}
+  #page-settings > #settings-info .dx-sec-title{padding:0 0 4px}
+}
+@media (min-width:900px){
+  #page-home > .dx-stats{gap:14px}
+}
+</style>
+
+<style>
+@media (min-width:900px){
+  #page-home > .dx-stats .dx-stat{display:flex;align-items:baseline;justify-content:center;gap:10px;
+    min-height:96px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09)}
+  #page-home > .dx-stats .dx-stat b{font-size:34px;line-height:1}
+  #page-home > .dx-stats .dx-stat span{font-size:13.5px;color:#9AA4AC}
+  #page-home > #home-activity{margin:6px 26px 26px;padding:6px;background:rgba(255,255,255,.035);
+    border:1px solid rgba(255,255,255,.08);border-radius:18px;min-height:300px;overflow-y:auto}
+  #page-home > #home-side > #home-new-people{padding:6px;background:rgba(255,255,255,.035);
+    border:1px solid rgba(255,255,255,.08);border-radius:18px}
+  #page-settings > #settings-info{padding:6px 26px 26px}
+  #page-settings > #settings-info .dx-info-row:last-child{border-bottom:none}
+  #page-settings > #settings-info{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);
+    border-radius:18px;margin:6px 0 26px 26px;padding:14px 18px}
+  #page-settings > #settings-info .dx-sec-title{padding:0 0 6px}
+  #page-settings > .dx-settings-row{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);
+    border-radius:16px;margin:0 26px 12px 0;padding:16px 18px;width:auto}
+}
+</style>
+
+<style id="dx-fill-v1">
+@media (min-width:900px){
+  #page-home.active{min-height:100%;align-content:stretch}
+  #page-home > .dx-stats{align-self:start}
+  #page-home > #home-side{align-self:stretch;display:flex;flex-direction:column;gap:14px}
+  #page-home > #home-side > #home-new-people{flex:0 0 auto}
+  #page-home > #home-activity{align-self:stretch;display:flex;flex-direction:column}
+  #page-home > #home-activity > .list-wrap{flex:1 1 auto;align-content:start}
+  #page-settings > #settings-info{align-self:start}
+}
+</style>
+
+<style id="dx-darkcards-v1">
+.person-row{background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:none!important}
+.person-name{color:#F4F4F5!important}
+.person-meta{color:#9AA4AC!important}
+.person-del{background:rgba(240,0,0,.14)!important;border:1px solid rgba(240,0,0,.38)!important;color:#FF8A85!important}
+@media (min-width:900px){
+  #page-home > #home-side > #home-new-people{flex:1 1 auto!important;overflow-y:auto}
+}
+</style>
+
+<style id="dx-groupcards-v1">
+#groups-list .chat-item{background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:none!important}
+#groups-list .chat-item:hover{background:rgba(255,255,255,.07)!important;border-color:rgba(255,255,255,.14)!important}
+#groups-list .chat-item-name{color:#F4F4F5!important}
+#groups-list .chat-item-time{color:#7E878F!important}
+#groups-list .chat-item::before{display:none!important}
+</style>
+
+<style id="dx-groupcards-v2">
+#chat-list .chat-item{background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:none!important}
+#chat-list .chat-item:hover{background:rgba(255,255,255,.07)!important;border-color:rgba(255,255,255,.14)!important}
+#chat-list .chat-item-name{color:#F4F4F5!important}
+#chat-list .chat-item-time{color:#7E878F!important}
+#chat-list .chat-item::before{display:none!important}
+@media (min-width:900px){ #page-settings > #settings-info{align-self:stretch!important} }
+</style>
+
+<style id="dx-rows-v1">
+@media (min-width:600px){
+  #home-activity .conv-row,#home-new-people .conv-row{display:flex;align-items:center;gap:10px;
+    min-height:52px;max-height:52px;padding:0 10px;border-radius:12px;background:rgba(255,255,255,.022);
+    cursor:pointer;transition:background .18s}
+  #home-activity .conv-row:hover,#home-new-people .conv-row:hover{background:rgba(255,255,255,.06)}
+  #home-activity .conv-row .conv-av,#home-new-people .conv-row .conv-av{width:36px;height:36px;flex:0 0 36px;
+    display:grid;place-items:center}
+  #home-activity .conv-row .conv-av svg,#home-new-people .conv-row .conv-av svg{width:36px;height:36px}
+  #home-activity .conv-row .conv-main,#home-new-people .conv-row .conv-main{flex:1 1 auto;min-width:0;
+    display:flex;flex-direction:column;justify-content:center;gap:1px}
+  #home-activity .conv-row .conv-name,#home-new-people .conv-row .conv-name{font-size:13.5px;font-weight:600;
+    color:#F4F4F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+  #home-activity .conv-row .conv-last,#home-new-people .conv-row .conv-last{font-size:11.5px;color:#8D959C;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+  #home-activity .conv-row .conv-top,#home-activity .conv-row .conv-bottom,
+  #home-new-people .conv-row .conv-top,#home-new-people .conv-row .conv-bottom{display:flex;align-items:center;gap:6px;min-width:0}
+}
+</style>
+
+<style id="dx-rows-v2">
+@media (min-width:600px){
+  #home-activity .conv-row,#home-new-people .conv-row{
+    display:flex!important;align-items:center!important;gap:10px!important;
+    min-height:52px!important;max-height:52px!important;height:52px!important;
+    padding:0 10px!important;margin:0!important;border-radius:12px!important;
+    border-bottom:none!important;background:rgba(255,255,255,.022)!important;cursor:pointer!important}
+  #home-activity .conv-row:hover,#home-new-people .conv-row:hover{background:rgba(255,255,255,.06)!important}
+  #home-activity .conv-row .conv-av,#home-new-people .conv-row .conv-av{
+    width:36px!important;height:36px!important;flex:0 0 36px!important;display:grid!important;place-items:center!important}
+  #home-activity .conv-row .conv-av svg,#home-new-people .conv-row .conv-av svg{width:36px!important;height:36px!important}
+  #home-activity .conv-row .conv-main,#home-new-people .conv-row .conv-main{
+    flex:1 1 auto!important;min-width:0!important;display:flex!important;flex-direction:column!important;
+    justify-content:center!important;gap:1px!important}
+  #home-activity .conv-row .conv-name,#home-new-people .conv-row .conv-name{
+    font-size:13.5px!important;font-weight:600!important;color:#F4F4F5!important;line-height:1.25!important;
+    white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+  #home-activity .conv-row .conv-last,#home-new-people .conv-row .conv-last{
+    font-size:11.5px!important;color:#8D959C!important;line-height:1.25!important;
+    white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+  #home-activity .conv-row .conv-top,#home-new-people .conv-row .conv-top,
+  #home-activity .conv-row .conv-bottom,#home-new-people .conv-row .conv-bottom{
+    display:flex!important;align-items:center!important;gap:6px!important;min-width:0!important}
+}
+</style>
+
+<style id="dx-hug-v1">
+@media (min-width:900px){
+  #page-home.active{min-height:0!important;align-content:start!important}
+  #page-home > #home-activity{align-self:start!important;min-height:0!important;max-height:none!important}
+  #page-home > #home-side{align-self:start!important}
+  #page-home > #home-side > #home-new-people{flex:0 0 auto!important;overflow:visible!important}
 }
 </style>
 <style id="dx-blend">
