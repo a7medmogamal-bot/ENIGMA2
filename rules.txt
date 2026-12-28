@@ -51,6 +51,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/invites/$(codeId)/claim/current;
     }
 
+    function accountDoc(uid) {
+      return /databases/$(database)/documents/accounts/$(uid);
+    }
+
     function memberDoc(groupId, uid) {
       return /databases/$(database)/documents/groups/$(groupId)/members/$(uid);
     }
@@ -209,9 +213,18 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 2
         && request.resource.data.displayName.size() <= 40;
+      /* The owner may also publish their own public key, which is what lets the admin put
+         them in a group without a code. The admin may also record where the private thread
+         lives (privateGroupId) and which groups the account is in (groupIds). Nothing else,
+         and never another person's row. */
       allow update: if (signedIn() && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt']))
-        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt']));
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt', 'memberPublicKeySpki'])
+          && (!('memberPublicKeySpki' in request.resource.data) || request.resource.data.memberPublicKeySpki is string))
+        || (isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt', 'privateGroupId', 'groupIds', 'memberPublicKeySpki'])
+          && (!('privateGroupId' in request.resource.data) || request.resource.data.privateGroupId is string)
+          && (!('groupIds' in request.resource.data) || request.resource.data.groupIds is list)
+          && (!('memberPublicKeySpki' in request.resource.data) || request.resource.data.memberPublicKeySpki is string));
       allow delete: if isAdmin();
     }
 
@@ -233,7 +246,7 @@ service cloud.firestore {
       allow get: if isAdmin() || isMemberOf(groupId);
       allow list: if isAdmin();
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['v', 'alg', 'name', 'createdAt', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'keyWrapAdmin'])
+        && request.resource.data.keys().hasOnly(['v', 'alg', 'name', 'createdAt', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'keyWrapAdmin', 'nextMemberNo'])
         && request.resource.data.v == 2
         && request.resource.data.keyWrapAdmin is string
         && (!('keyEpoch' in request.resource.data) || (request.resource.data.keyEpoch is int && request.resource.data.keyEpoch >= 0))
@@ -241,7 +254,7 @@ service cloud.firestore {
             || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
         && withinCap();
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'adminDisplayName', 'keyWrapAdmin', 'keyWrapAdminV3', 'keyEpoch'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'adminDisplayName', 'keyWrapAdmin', 'keyWrapAdminV3', 'keyEpoch', 'nextMemberNo'])
         && (!('memberCount' in request.resource.data)
             || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
         && withinCap();
@@ -253,7 +266,13 @@ service cloud.firestore {
         allow list: if isAdmin() || isMemberOf(groupId);
         // Joining: the code must be real and belong to this group. The claim document
         // already enforces one redemption per code, so this create does not read it back.
-        allow create: if signedIn()
+        /* Two doors, and only two.
+           1. The person joins themselves with a real code for this group.
+           2. The admin adds an existing account to the group with no code. That door needs
+              the account to have published its own public key first, so the group key can be
+              handed to that person and to nobody else, and it is capped like every other join.
+           A member can never use door 2: it requires isAdmin(). */
+        allow create: if (signedIn()
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'deviceId', 'joinedAt', 'avatar', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv'])
           && request.resource.data.codeId is string
@@ -261,7 +280,16 @@ service cloud.firestore {
           && get(inviteDoc(request.resource.data.codeId)).data.groupId == groupId
           && (!exists(inviteClaim(request.resource.data.codeId))
               || get(inviteClaim(request.resource.data.codeId)).data.uid == request.auth.uid)
-          && memberCountOf(groupId) < 20;
+          && memberCountOf(groupId) < 20)
+          || (isAdmin()
+            && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'deviceId', 'joinedAt', 'avatar', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv', 'memberNo', 'addedByAdmin'])
+            && request.resource.data.codeId == ''
+            && request.resource.data.memberPublicKeySpki is string
+            && exists(accountDoc(uid))
+            && get(accountDoc(uid)).data.memberPublicKeySpki == request.resource.data.memberPublicKeySpki
+            && memberCountOf(groupId) < 20);
+        /* A member may never write memberNo, and may never touch anyone else's row: the
+           member-number and every admin-side field are admin-only through the second branch. */
         allow update: if (signedIn() && request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'deviceId', 'joinedAt', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv']))
           || isAdmin();
