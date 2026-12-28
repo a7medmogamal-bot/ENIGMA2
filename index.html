@@ -859,6 +859,8 @@ html[data-theme="dark"] #list-screen .conv-list .conv-row,html[data-theme="dark"
 .msg{background:#FFFFFF!important;border:1px solid #E9E9EB!important;border-radius:20px!important;padding:9px 14px 8px!important;color:#0B0B0C!important;max-width:min(80%,560px)!important}
 .msg.user,.msg.own{background:#0B0B0C!important;border-color:#0B0B0C!important;color:#FFFFFF!important;border-radius:20px!important}
 .msg .msg-text,.msg [data-body]{font-size:14px!important;line-height:1.65!important}
+.msg-link{color:#8FC3FF;text-decoration:underline;text-underline-offset:2px;word-break:break-all;cursor:pointer}
+.msg.own .msg-link,.msg.user .msg-link{color:#D9ECFF}
 .msg-name,.msg-sender{font-size:11.5px!important;font-weight:700!important;color:#F00000!important}
 .msg-time{font-size:10px!important;color:#A0A0A5!important}
 .msg.user .msg-time,.msg.own .msg-time{color:#B9B9BE!important}
@@ -1800,6 +1802,11 @@ const State = {
   justSent: new Set(),
   sending: false
 };
+
+/* The private-chat menu handlers reach for window.State, which was never assigned, so every
+   one of those checks was false and the three-dot menu did nothing. Assign it once here and
+   leave the existing readers alone. */
+window.State = State;
 
 const els = {
   googleBtn: document.getElementById('google-login-btn'),
@@ -2866,6 +2873,58 @@ function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+/* Links in a message are links, not text: only http/https, always in the system browser,
+   never a navigation inside the app. Same approach as the member app, so both behave alike. */
+const MSG_LINK_RE = /((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+function safeHref(raw){
+  const t = String(raw || '').trim().replace(/[.,;:!?،؛؟)\]]+$/, '');
+  const withScheme = /^www\./i.test(t) ? 'https://' + t : t;
+  try {
+    const u = new URL(withScheme);
+    if(u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.href;
+  } catch(_){ return null; }
+}
+function openExternal(href){
+  /* Never move the app itself: no location.href, no in-app navigation. */
+  try {
+    if(window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Browser && Capacitor.Plugins.Browser.open){
+      Capacitor.Plugins.Browser.open({ url: href });
+      return true;
+    }
+  } catch(_){}
+  try {
+    const w = window.open(href, '_blank', 'noopener,noreferrer');
+    if(w) return true;
+  } catch(_){}
+  try { UI.toast('مش قادر أفتح المتصفح من هنا', 'info'); } catch(_){}
+  return false;
+}
+function linkifyBody(el, text){
+  if(!el) return;
+  const src = String(text == null ? '' : text);
+  el.textContent = '';
+  let last = 0, m;
+  MSG_LINK_RE.lastIndex = 0;
+  while((m = MSG_LINK_RE.exec(src))){
+    if(m.index > last) el.appendChild(document.createTextNode(src.slice(last, m.index)));
+    const href = safeHref(m[1]);
+    if(!href){
+      el.appendChild(document.createTextNode(m[1]));
+    } else {
+      const a = document.createElement('a');
+      a.className = 'msg-link';
+      a.href = href;
+      a.textContent = m[1].replace(/[.,;:!?،؛؟)\]]+$/, '');
+      a.rel = 'noopener noreferrer';
+      a.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); openExternal(href); });
+      el.appendChild(a);
+    }
+    last = m.index + m[1].length;
+  }
+  if(last < src.length) el.appendChild(document.createTextNode(src.slice(last)));
+}
+
 /* ============ KEYS PER THREAD ============ */
 async function groupKeyFor(groupId){
   if(State.groupKeys.has(groupId)) return State.groupKeys.get(groupId);
@@ -3187,6 +3246,8 @@ async function buildMessage(id, data, deleted){
       <button class="act-btn danger" data-act="delete" title="حذف">&times;</button>
     </div>`;
   div.innerHTML = `${actions}${avHTML}${senderHTML}${quoteHTML}${mentionHTML}${tombstoneHTML}<div data-body="1">${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
+  /* Everything stays escaped exactly as above; only real http/https URLs become anchors. */
+  linkifyBody(div.querySelector('[data-body="1"]'), text);
   try { if(window.__dxReactionChip){ var _chip = window.__dxReactionChip(data); if(_chip) div.insertAdjacentHTML('beforeend', _chip); } } catch(_){}
   if(State.justSent && State.justSent.has(id)){ div.classList.add('send-in'); State.justSent.delete(id); }
 
@@ -3915,7 +3976,7 @@ document.addEventListener('keydown', e=>{
   var item = document.createElement('div');
   item.className = 'sheet-item';
   item.id = 'priv-send-loc';
-  item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg><span class="sheet-item-label">إرسال لوكيشن</span>';
+  item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg><span class="sheet-item-label">إرسال الموقع</span>';
   if(cancel && cancel.parentNode) cancel.parentNode.insertBefore(item, cancel);
 
   function geoOnce(){
