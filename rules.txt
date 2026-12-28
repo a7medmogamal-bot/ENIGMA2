@@ -63,6 +63,16 @@ service cloud.firestore {
       return signedIn() && exists(memberDoc(groupId, request.auth.uid));
     }
 
+    /* A membership the admin wrote before this person's device had a key. Until the admin
+       finishes it, the person may not enrol a key of their own: the waiting state must never
+       become a way to hand oneself a group key the admin never approved. */
+    function pendingMember(groupId) {
+      return signedIn()
+        && exists(memberDoc(groupId, request.auth.uid))
+        && get(memberDoc(groupId, request.auth.uid)).data.keys().hasAny(['pendingKey'])
+        && get(memberDoc(groupId, request.auth.uid)).data.pendingKey == true;
+    }
+
     /* A group holds at most 20 members. memberCount lives on the group doc and is
        written by the admin side; nothing may set it past 20. */
     function withinCap() {
@@ -287,6 +297,18 @@ service cloud.firestore {
             && request.resource.data.memberPublicKeySpki is string
             && exists(accountDoc(uid))
             && get(accountDoc(uid)).data.memberPublicKeySpki == request.resource.data.memberPublicKeySpki
+            && memberCountOf(groupId) < 20)
+          /* Door 3: the admin adds an account whose device has not published a key yet. The
+             membership and the number exist at once; this document carries no key at all, so
+             there is nothing in it for the person to match or to approve. Only the admin can
+             write it, and only in the pending shape. */
+          || (isAdmin()
+            && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'avatar', 'joinedAt', 'memberNo', 'addedByAdmin', 'pendingKey'])
+            && request.resource.data.codeId == ''
+            && request.resource.data.pendingKey == true
+            && request.resource.data.addedByAdmin == true
+            && request.resource.data.memberNo is int
+            && request.resource.data.memberNo >= 2
             && memberCountOf(groupId) < 20);
         /* A member may never write memberNo, and may never touch anyone else's row: the
            member-number and every admin-side field are admin-only through the second branch. */
@@ -366,7 +388,8 @@ service cloud.firestore {
           allow list: if isAdmin();
           // the admin hands out a wrap, and a member may enrol itself with a key it already
           // holds. Nobody else, and never an existing wrap.
-          allow create: if (isAdmin() || (signedIn() && request.auth.uid == uid && isMemberOf(groupId)))
+          allow create: if (isAdmin()
+              || (signedIn() && request.auth.uid == uid && isMemberOf(groupId) && !pendingMember(groupId)))
             && request.resource.data.keys().hasOnly(['wrap'])
             && request.resource.data.wrap is string;
           allow update: if false;
