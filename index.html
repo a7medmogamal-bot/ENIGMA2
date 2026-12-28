@@ -2672,22 +2672,33 @@ if(els.peopleList) els.peopleList.addEventListener('click', async (e)=>{
   if(!_okDelAcc) return;
   btn.disabled = true;
   try {
-    await setDoc(doc(db,'deletedAccounts',uid), {
-      displayName: p.displayName || '',
-      avatar: (p.avatar === undefined ? null : p.avatar),
-      deletedAt: serverTimestamp(),
-      deletedBy: State.admin && State.admin.uid ? State.admin.uid : null,
-      deletedByAdmin: true
-    });
+    /* The tombstone is write-once in the rules. If one already exists for this uid the
+       write is an update and gets denied; that must not stop the deletion, because the
+       tombstone's only job - keeping old messages attributed to a name - is already done. */
+    try {
+      await setDoc(doc(db,'deletedAccounts',uid), {
+        displayName: p.displayName || '',
+        avatar: (p.avatar === undefined ? null : p.avatar),
+        deletedAt: serverTimestamp(),
+        deletedBy: State.admin && State.admin.uid ? State.admin.uid : null,
+        deletedByAdmin: true
+      });
+    } catch(_){}
     for(const g of (State.groups || [])){
       try { await deleteDoc(doc(db,'groups',g.id,'former',uid)); } catch(_){}
       try { await deleteDoc(doc(db,'groups',g.id,'members',uid)); } catch(_){}
     }
-    await deleteDoc(doc(db,'accounts',uid));
+    try {
+      await deleteDoc(doc(db,'accounts',uid));
+    } catch(err){
+      UI.toast('تعذر الحذف: ' + ((err && (err.code || err.message)) || 'خطأ غير معروف'), 'error');
+      btn.disabled = false;
+      return;
+    }
     UI.toast('تم حذف الحساب', 'success');
     await loadPeople();
   } catch(err){
-    UI.toast('تعذر الحذف', 'error');
+    UI.toast('تعذر الحذف: ' + ((err && (err.code || err.message)) || 'خطأ غير معروف'), 'error');
     btn.disabled = false;
   }
 });
@@ -3845,7 +3856,7 @@ window.__dxDeletePerson = async function(){
     try { await deleteDoc(doc(db,'groups',g.id,'members',uid)); } catch(_){}
   }
   try { await setDoc(doc(db,'deletedAccounts',uid), {
-    displayName: name, deletedAt: serverTimestamp(), deletedBy: State.admin.uid
+    displayName: name, deletedAt: serverTimestamp(), deletedBy: State.admin.uid, deletedByAdmin: true
   }, { merge: true }); } catch(_){}
   try { await deleteDoc(doc(db,'accounts',uid)); } catch(_){}
   State.people = (State.people || []).filter(p=>p.uid !== uid);
