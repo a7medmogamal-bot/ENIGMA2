@@ -7,8 +7,14 @@ rules_version = '2';
 //   adminKeys/main                                admin public key + passphrase-protected private key.
 //   groups/{groupId}                              a group: name + the group message key wrapped to the admin.
 //   groups/{groupId}/members/{uid}                one member of the group. Created once, by that member.
-//   groups/{groupId}/members/{uid}/messages/{id}  that member's private chat with the admin.
-//   groups/{groupId}/members/{uid}/deleted/{id}   messages that member deleted: admin-only record.
+//   threads/{uid}                                 one person's private chat with the admin. It stands
+//                                                 on its own: no group above it and no group field
+//                                                 inside it, so a group can never strand an account.
+//   threads/{uid}/messages/{id}                   that private chat.
+//   threads/{uid}/deleted/{id}                    messages that person deleted: admin-only record.
+//   groups/{groupId}/members/{uid}/messages/{id}  the old home of that private chat. Kept readable
+//                                                 so a thread can be copied across without losing
+//                                                 anything, and nothing writes here any more.
 //   groups/{groupId}/messages/{id}                the group conversation.
 //   groups/{groupId}/deleted/{id}                 messages deleted by their sender: admin-only record.
 //   invites/{codeId}                              one access code (codeId = sha256 of the code) + its key wrappers.
@@ -112,6 +118,31 @@ service cloud.firestore {
              (request.resource.data.sender == 'member'
                 && request.resource.data.senderUid == request.auth.uid
                 && request.resource.data.senderName == get(memberDoc(groupId, request.auth.uid)).data.get('displayName', request.resource.data.senderName))
+             || (request.resource.data.sender == 'admin'
+                && isAdmin()
+                && request.resource.data.senderUid == 'admin')
+           )
+        && (!('replyToId' in request.resource.data) || request.resource.data.replyToId is string)
+        && (!('mentions' in request.resource.data) || request.resource.data.mentions is list)
+        && (!('epoch' in request.resource.data) || (request.resource.data.epoch is int && request.resource.data.epoch >= 0));
+    }
+
+    /* A message in a one-to-one thread. There are only two parties, so the sender identity is
+       the whole check: the person may only send as themselves, the admin only as the admin. */
+    function threadMessageShape(tid) {
+      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'readBy', 'epoch'])
+        && (!('readBy' in request.resource.data) || request.resource.data.readBy is list)
+        && request.resource.data.v == 2
+        && request.resource.data.ct is string
+        && request.resource.data.iv is string
+        && request.resource.data.sender is string
+        && request.resource.data.senderName is string
+        && request.resource.data.senderName.size() >= 1
+        && request.resource.data.senderName.size() <= 60
+        && (
+             (request.resource.data.sender == 'member'
+                && request.auth.uid == tid
+                && request.resource.data.senderUid == request.auth.uid)
              || (request.resource.data.sender == 'admin'
                 && isAdmin()
                 && request.resource.data.senderUid == 'admin')
@@ -496,6 +527,68 @@ service cloud.firestore {
       allow get, list: if isAdmin() || (signedIn()
         && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)));
       allow create, update, delete: if isAdmin();
+    }
+
+    /* ---------------- threads ----------------
+       The private chat between the admin and one person, standing on its own. The document id is
+       the person's uid, so "may I read this" is a comparison and not a lookup, and there is no
+       group anywhere in the path or in the document. A group can be created, renamed or deleted
+       without touching a thread, and a person needs no membership to have one. */
+    match /threads/{tid} {
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == tid);
+      allow list: if isAdmin();
+      /* The person creates their own thread when they redeem a code; the admin may create it too.
+         A group field is refused outright: that reference is exactly what used to tie an account
+         to a group's life. */
+      allow create: if (signedIn() && request.auth.uid == tid
+            && request.resource.data.keys().hasOnly(['v', 'kind', 'memberUid', 'memberName', 'avatar', 'codeId', 'createdAt', 'lastMessageAt', 'adminDisplayName'])
+            && request.resource.data.v == 2
+            && request.resource.data.kind == 'dm'
+            && request.resource.data.memberUid == tid
+            && request.resource.data.codeId is string
+            && !request.resource.data.keys().hasAny(['groupId', 'adminGroupId', 'privateGroupId']))
+        || (isAdmin()
+            && request.resource.data.keys().hasOnly(['v', 'kind', 'memberUid', 'memberName', 'avatar', 'codeId', 'createdAt', 'lastMessageAt', 'adminDisplayName'])
+            && request.resource.data.v == 2
+            && request.resource.data.kind == 'dm'
+            && request.resource.data.memberUid == tid
+            && request.resource.data.codeId is string
+            && !request.resource.data.keys().hasAny(['groupId', 'adminGroupId', 'privateGroupId']));
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == tid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberName', 'avatar', 'lastMessageAt'])
+            && !request.resource.data.keys().hasAny(['groupId', 'adminGroupId', 'privateGroupId']));
+      allow delete: if isAdmin();
+
+      match /messages/{msgId} {
+        allow get, list: if isAdmin() || (signedIn() && request.auth.uid == tid);
+        allow create: if (isAdmin() || (signedIn() && request.auth.uid == tid)) && threadMessageShape(tid);
+        allow update: if isAdmin()
+          || (signedIn() && request.auth.uid == tid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt', 'readBy'])
+              && (!('readBy' in request.resource.data)
+                  || (request.resource.data.readBy is list
+                      && request.resource.data.readBy.toSet().hasAll(resource.data.get('readBy', []).toSet())
+                      && request.resource.data.readBy.toSet().difference(resource.data.get('readBy', []).toSet()).hasOnly([request.auth.uid]))))
+          || (signedIn() && request.auth.uid == tid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+              && request.resource.data.reactions is map
+              && request.resource.data.reactions.keys().hasOnly([request.auth.uid])
+              && (!(request.auth.uid in request.resource.data.reactions)
+                  || (request.resource.data.reactions[request.auth.uid] is string
+                      && request.resource.data.reactions[request.auth.uid].size() <= 8)));
+        allow delete: if isAdmin()
+          || (signedIn() && request.auth.uid == tid && resource.data.senderUid == request.auth.uid);
+      }
+
+      // Deleted messages: the sender keeps a copy the admin can read, nobody else can.
+      match /deleted/{msgId} {
+        allow get, list: if isAdmin();
+        allow create: if (signedIn() && request.auth.uid == tid && deletedShape())
+          || (isAdmin() && adminTombstoneShape());
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
     }
 
     /* ---------------- everything else is closed ---------------- */
