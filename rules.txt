@@ -85,7 +85,7 @@ service cloud.firestore {
        cannot be posted under someone else's name. The admin writes the tag 'admin' with his
        own display name; there is no membership document to compare his against. */
     function messageShape(groupId) {
-      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'readBy'])
+      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'readBy', 'epoch'])
         && (!('readBy' in request.resource.data) || request.resource.data.readBy is list)
         && request.resource.data.v == 2
         && request.resource.data.ct is string
@@ -103,7 +103,8 @@ service cloud.firestore {
                 && request.resource.data.senderUid == 'admin')
            )
         && (!('replyToId' in request.resource.data) || request.resource.data.replyToId is string)
-        && (!('mentions' in request.resource.data) || request.resource.data.mentions is list);
+        && (!('mentions' in request.resource.data) || request.resource.data.mentions is list)
+        && (!('epoch' in request.resource.data) || (request.resource.data.epoch is int && request.resource.data.epoch >= 0));
     }
 
     // A message its sender deleted: copied here first, then removed from the live thread.
@@ -235,11 +236,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['v', 'alg', 'name', 'createdAt', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'keyWrapAdmin'])
         && request.resource.data.v == 2
         && request.resource.data.keyWrapAdmin is string
+        && (!('keyEpoch' in request.resource.data) || (request.resource.data.keyEpoch is int && request.resource.data.keyEpoch >= 0))
         && (!('memberCount' in request.resource.data)
             || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
         && withinCap();
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'adminDisplayName', 'keyWrapAdmin', 'keyWrapAdminV3'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'disappearOnReply', 'lastMessageAt', 'memberCount', 'adminDisplayName', 'keyWrapAdmin', 'keyWrapAdminV3', 'keyEpoch'])
         && (!('memberCount' in request.resource.data)
             || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
         && withinCap();
@@ -253,7 +255,7 @@ service cloud.firestore {
         // already enforces one redemption per code, so this create does not read it back.
         allow create: if signedIn()
           && request.auth.uid == uid
-          && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'deviceId', 'joinedAt', 'avatar'])
+          && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'deviceId', 'joinedAt', 'avatar', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv'])
           && request.resource.data.codeId is string
           && exists(inviteDoc(request.resource.data.codeId))
           && get(inviteDoc(request.resource.data.codeId)).data.groupId == groupId
@@ -261,7 +263,7 @@ service cloud.firestore {
               || get(inviteClaim(request.resource.data.codeId)).data.uid == request.auth.uid)
           && memberCountOf(groupId) < 20;
         allow update: if (signedIn() && request.auth.uid == uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'deviceId', 'joinedAt']))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'deviceId', 'joinedAt', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv']))
           || isAdmin();
         allow delete: if isAdmin();
 
@@ -314,6 +316,36 @@ service cloud.firestore {
         }
       }
 
+      /* ---------------- epochs ----------------
+         A group key that changes. Epoch 0 is the key the group was created with: its wrap
+         lives in the invite, and a message with no `epoch` field is epoch 0. Every join and
+         every removal writes a new epoch, with the new key wrapped once for the admin and
+         once per member. A member reads the epoch documents (to know what exists) and only
+         their own wrap; nobody can read another member's, so nobody can hand out an epoch
+         they were not given. */
+      match /epochs/{n} {
+        allow get, list: if isAdmin() || isMemberOf(groupId);
+        allow create, update, delete: if isAdmin()
+          && request.resource.data.keys().hasOnly(['n', 'createdAt', 'by', 'keyWrapAdmin'])
+          && request.resource.data.n is int
+          && request.resource.data.by == 'admin'
+          && request.resource.data.keyWrapAdmin is string;
+
+        match /keys/{uid} {
+          // your own wrap, and only while you are still in the group: a member who was
+          // removed keeps nothing after the epoch they left in
+          allow get: if isAdmin() || (signedIn() && request.auth.uid == uid && isMemberOf(groupId));
+          allow list: if isAdmin();
+          // the admin hands out a wrap, and a member may enrol itself with a key it already
+          // holds. Nobody else, and never an existing wrap.
+          allow create: if (isAdmin() || (signedIn() && request.auth.uid == uid && isMemberOf(groupId)))
+            && request.resource.data.keys().hasOnly(['wrap'])
+            && request.resource.data.wrap is string;
+          allow update: if false;
+          allow delete: if isAdmin();
+        }
+      }
+
       // The group conversation. Every member of the group and the admin.
       match /messages/{msgId} {
         allow get, list: if isAdmin() || isMemberOf(groupId);
@@ -352,7 +384,7 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if isAdmin();
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['v', 'groupId', 'adminGroupId', 'displayName', 'avatar', 'createdAt', 'expiresAt', 'codeSalt', 'codeIterations', 'keyWrapGroupUser', 'keyWrapGroupUserIv', 'keyWrapPrivateUser', 'keyWrapPrivateUserIv', 'keyWrapPrivateAdmin'])
+        && request.resource.data.keys().hasOnly(['v', 'groupId', 'adminGroupId', 'displayName', 'avatar', 'createdAt', 'expiresAt', 'codeSalt', 'codeIterations', 'keyWrapGroupUser', 'keyWrapGroupUserIv', 'keyWrapPrivateUser', 'keyWrapPrivateUserIv', 'keyWrapPrivateAdmin', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv'])
         && request.resource.data.v == 2
         && request.resource.data.groupId is string
         // An account-only code carries no group, so it has no group key to wrap.
@@ -363,7 +395,17 @@ service cloud.firestore {
         // Optional: where an account-only code's private thread lives. Old codes without it stay valid.
         && (!request.resource.data.keys().hasAny(['adminGroupId'])
             || request.resource.data.adminGroupId is string);
-      allow update, delete: if isAdmin();
+      /* The member's own identity key lands here: the public half in clear, the private half
+         wrapped with the key that comes from this code. Only the account that claimed the
+         code may write them, and only those three fields. */
+      allow update: if isAdmin()
+        || (signedIn()
+            && exists(inviteClaim(codeId))
+            && get(inviteClaim(codeId)).data.uid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv'])
+            && request.resource.data.memberPublicKeySpki is string
+            && request.resource.data.memberKeyWrapUser is string);
+      allow delete: if isAdmin();
 
       // A code is redeemed once, by one account, and the claim can never be changed.
       match /claim/{claimId} {
