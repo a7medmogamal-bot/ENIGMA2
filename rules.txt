@@ -1,42 +1,9 @@
 rules_version = '2';
-
-// ENIGMA — Firestore rules (v2, end-to-end build).
-//
-// Model
-//   (no admin roster document: the admin is the verified email claim in isAdmin)
-//   adminKeys/main                                admin public key + passphrase-protected private key.
-//   groups/{groupId}                              a group: name + the group message key wrapped to the admin.
-//   groups/{groupId}/members/{uid}                one member of the group. Created once, by that member.
-//   threads/{uid}                                 one person's private chat with the admin. It stands
-//                                                 on its own: no group above it and no group field
-//                                                 inside it, so a group can never strand an account.
-//   threads/{uid}/messages/{id}                   that private chat.
-//   threads/{uid}/deleted/{id}                    messages that person deleted: admin-only record.
-//   groups/{groupId}/members/{uid}/messages/{id}  the old home of that private chat. Kept readable
-//                                                 so a thread can be copied across without losing
-//                                                 anything, and nothing writes here any more.
-//   groups/{groupId}/messages/{id}                the group conversation.
-//   groups/{groupId}/deleted/{id}                 messages deleted by their sender: admin-only record.
-//   invites/{codeId}                              one access code (codeId = sha256 of the code) + its key wrappers.
-//   invites/{codeId}/claim/current                who redeemed that code. Created once, never changed.
-//
-// The rules never see plaintext: keys and messages are ciphertext blobs by the time they arrive here.
-// What these rules decide is who may read or write which document.
-
 service cloud.firestore {
   match /databases/{database}/documents {
-
     function signedIn() {
       return request.auth != null;
     }
-
-    /* Who is the admin.
-       Two doors, on purpose:
-       1. A registered admin device: the admin app signs in anonymously, then proves it knows
-          the admin password by writing a proof that must equal adminGate/main.proof. Only a
-          device that got in that way has a row in admins/{uid}.
-       2. The older Google door, kept so the admin web site that is live today keeps working
-          until the app replaces it. */
     function isAdmin() {
       return signedIn() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
@@ -44,66 +11,40 @@ service cloud.firestore {
             && request.auth.token.email_verified == true)
       );
     }
-
     function adminProof() {
       return get(/databases/$(database)/documents/adminSecret/main).data.proof;
     }
-
     function inviteDoc(codeId) {
       return /databases/$(database)/documents/invites/$(codeId);
     }
-
     function inviteClaim(codeId) {
       return /databases/$(database)/documents/invites/$(codeId)/claim/current;
     }
-
     function accountDoc(uid) {
       return /databases/$(database)/documents/accounts/$(uid);
     }
-
     function memberDoc(groupId, uid) {
       return /databases/$(database)/documents/groups/$(groupId)/members/$(uid);
     }
-
     function isMemberOf(groupId) {
       return signedIn() && exists(memberDoc(groupId, request.auth.uid));
     }
-
-    /* A membership the admin wrote before this person's device had a key. Until the admin
-       finishes it, the person may not enrol a key of their own: the waiting state must never
-       become a way to hand oneself a group key the admin never approved. */
     function pendingMember(groupId) {
       return signedIn()
         && exists(memberDoc(groupId, request.auth.uid))
         && get(memberDoc(groupId, request.auth.uid)).data.keys().hasAny(['pendingKey'])
         && get(memberDoc(groupId, request.auth.uid)).data.pendingKey == true;
     }
-
-    /* A group holds at most 20 members. memberCount lives on the group doc and is
-       written by the admin side; nothing may set it past 20. */
     function withinCap() {
       return !('memberCount' in request.resource.data) || request.resource.data.memberCount <= 20;
     }
-
-    // Stored member count for a group, 0 when the field is not there yet.
     function memberCountOf(groupId) {
       let d = get(/databases/$(database)/documents/groups/$(groupId)).data;
       return ('memberCount' in d) ? d.memberCount : 0;
     }
-
     function notExpired(data) {
       return !('expiresAt' in data) || data.expiresAt == null || request.time < data.expiresAt;
     }
-
-    /* Who a message is from is two fields: `sender` (member or admin) and `senderUid`.
-       A member may only ever write their own uid. The admin writes the fixed tag
-       'admin' instead of the account uid, so messages no longer carry the uid the old
-       admin key was derived from. The real uid was allowed as a second door while older
-       admin builds were still in use; with the key upgraded it is closed. */
-    /* The name a message shows is part of who it is from. A member may write only their own
-       uid and only the display name their membership carries in this group, so a message
-       cannot be posted under someone else's name. The admin writes the tag 'admin' with his
-       own display name; there is no membership document to compare his against. */
     function messageShape(groupId) {
       return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'readBy', 'epoch'])
         && (!('readBy' in request.resource.data) || request.resource.data.readBy is list)
@@ -126,9 +67,6 @@ service cloud.firestore {
         && (!('mentions' in request.resource.data) || request.resource.data.mentions is list)
         && (!('epoch' in request.resource.data) || (request.resource.data.epoch is int && request.resource.data.epoch >= 0));
     }
-
-    /* A message in a one-to-one thread. There are only two parties, so the sender identity is
-       the whole check: the person may only send as themselves, the admin only as the admin. */
     function threadMessageShape(tid) {
       return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'readBy', 'epoch'])
         && (!('readBy' in request.resource.data) || request.resource.data.readBy is list)
@@ -151,8 +89,6 @@ service cloud.firestore {
         && (!('mentions' in request.resource.data) || request.resource.data.mentions is list)
         && (!('epoch' in request.resource.data) || (request.resource.data.epoch is int && request.resource.data.epoch >= 0));
     }
-
-    // A message its sender deleted: copied here first, then removed from the live thread.
     function deletedShape() {
       return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'deletedAt', 'deletedBy'])
         && request.resource.data.v == 2
@@ -161,9 +97,6 @@ service cloud.firestore {
         && request.resource.data.senderUid == request.auth.uid
         && request.resource.data.deletedBy == request.auth.uid;
     }
-
-    // A message the admin removes from someone else's view. The admin keeps a copy,
-    // marked as deleted by the admin, so the member loses it and the admin can still see it.
     function adminTombstoneShape() {
       return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'deletedAt', 'deletedBy', 'deletedByAdmin'])
         && request.resource.data.v == 2
@@ -171,14 +104,7 @@ service cloud.firestore {
         && request.resource.data.iv is string
         && request.resource.data.deletedByAdmin == true;
     }
-
-    /* ---------------- admin gate ----------------
-       One document, written once, holding the proof derived from the admin password.
-       Clients can never read it; the rules read it to decide who may register as admin,
-       so a device can only join by actually knowing the password. */
     match /adminGate/{gateId} {
-      // Readable so a new device can tell "first run" from "join an existing admin".
-      // It carries the salt only: knowing the salt does not let anyone in.
       allow get: if signedIn();
       allow list: if false;
       allow create: if signedIn()
@@ -189,9 +115,6 @@ service cloud.firestore {
         && request.resource.data.v == 2;
       allow update, delete: if false;
     }
-
-    /* The proof itself. Never readable by a client: the rules compare a device's proof
-       against this, so only a device that knows the password can register. */
     match /adminSecret/{secretId} {
       allow get, list: if false;
       allow create: if signedIn()
@@ -202,10 +125,6 @@ service cloud.firestore {
         && request.resource.data.v == 2;
       allow update, delete: if false;
     }
-
-    /* ---------------- registered admin devices ----------------
-       One row per device that proved the password. isAdmin() reads this, so a row here is
-       what lets a phone write as the admin. */
     match /admins/{uid} {
       allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow create: if signedIn()
@@ -216,13 +135,6 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isAdmin();
     }
-
-    /* ---------------- admin key material ---------------- */
-    /* A v2 record is the passphrase-protected private key. A v3 record is the same thing
-       with a second wrap under a recovery key, and it is what the upgrade writes. The admin
-       has to be able to update and delete here: the migration retires the old record and
-       moves the new one into place, and it only does that after the new key has proven it
-       can open every group. */
     function keyRecordShape() {
       return request.resource.data.keys().hasOnly(['v', 'alg', 'publicKeySpki', 'privateKeyCiphertext', 'privateKeyIv', 'kdf', 'fingerprint', 'createdAt', 'recovery'])
         && (request.resource.data.v == 2 || request.resource.data.v == 3)
@@ -233,19 +145,12 @@ service cloud.firestore {
         && (request.resource.data.v == 2
             || ('recovery' in request.resource.data && request.resource.data.recovery is map));
     }
-
     match /adminKeys/{keyId} {
       allow get, list: if isAdmin();
       allow create: if isAdmin() && keyRecordShape();
       allow update: if isAdmin() && keyRecordShape();
       allow delete: if isAdmin();
     }
-
-
-    /* ---------------- accounts ----------------
-       One document per account in the system: the identity behind every membership.
-       A person writes their own row when they join; the admin can read and list them all,
-       which is what the people list and the add-member picker are built on. */
     match /accounts/{uid} {
       allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow create: if signedIn()
@@ -254,10 +159,6 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 2
         && request.resource.data.displayName.size() <= 40;
-      /* The owner may also publish their own public key, which is what lets the admin put
-         them in a group without a code. The admin may also record where the private thread
-         lives (privateGroupId) and which groups the account is in (groupIds). Nothing else,
-         and never another person's row. */
       allow update: if (signedIn() && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt', 'memberPublicKeySpki'])
           && (!('memberPublicKeySpki' in request.resource.data) || request.resource.data.memberPublicKeySpki is string))
@@ -268,11 +169,6 @@ service cloud.firestore {
           && (!('memberPublicKeySpki' in request.resource.data) || request.resource.data.memberPublicKeySpki is string));
       allow delete: if isAdmin();
     }
-
-    /* ---------------- deleted accounts ----------------
-       The admin's record of an account they removed. It is written before the
-       account row is deleted and keeps the person's name, so their old messages
-       stay attributed instead of turning into a bare uid. Admin-only, write-once. */
     match /deletedAccounts/{uid} {
       allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow create: if isAdmin()
@@ -281,8 +177,6 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if false;
     }
-
-    /* ---------------- groups ---------------- */
     match /groups/{groupId} {
       allow get: if isAdmin() || isMemberOf(groupId);
       allow list: if isAdmin();
@@ -300,19 +194,9 @@ service cloud.firestore {
             || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0))
         && withinCap();
       allow delete: if isAdmin();
-
-      // One membership document per person. Only that person may create it, only once.
       match /members/{uid} {
         allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
         allow list: if isAdmin() || isMemberOf(groupId);
-        // Joining: the code must be real and belong to this group. The claim document
-        // already enforces one redemption per code, so this create does not read it back.
-        /* Two doors, and only two.
-           1. The person joins themselves with a real code for this group.
-           2. The admin adds an existing account to the group with no code. That door needs
-              the account to have published its own public key first, so the group key can be
-              handed to that person and to nobody else, and it is capped like every other join.
-           A member can never use door 2: it requires isAdmin(). */
         allow create: if (signedIn()
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'deviceId', 'joinedAt', 'avatar', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv'])
@@ -329,10 +213,6 @@ service cloud.firestore {
             && exists(accountDoc(uid))
             && get(accountDoc(uid)).data.memberPublicKeySpki == request.resource.data.memberPublicKeySpki
             && memberCountOf(groupId) < 20)
-          /* Door 3: the admin adds an account whose device has not published a key yet. The
-             membership and the number exist at once; this document carries no key at all, so
-             there is nothing in it for the person to match or to approve. Only the admin can
-             write it, and only in the pending shape. */
           || (isAdmin()
             && request.resource.data.keys().hasOnly(['codeId', 'displayName', 'avatar', 'joinedAt', 'memberNo', 'addedByAdmin', 'pendingKey'])
             && request.resource.data.codeId == ''
@@ -341,34 +221,23 @@ service cloud.firestore {
             && request.resource.data.memberNo is int
             && request.resource.data.memberNo >= 2
             && memberCountOf(groupId) < 20);
-        /* A member may never write memberNo, and may never touch anyone else's row: the
-           member-number and every admin-side field are admin-only through the second branch. */
         allow update: if (signedIn() && request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'deviceId', 'joinedAt', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv']))
           || isAdmin();
         allow delete: if isAdmin();
-
-        // The private chat between this member and the admin.
-        /* People the admin removed from this group: kept so their old messages still
-         show who sent them. Written and read by the admin only. */
       match /former/{uid} {
         allow get, list: if isAdmin();
         allow create, update, delete: if isAdmin();
       }
-
-      /* The avatar images members picked, so two people never get the same one. */
       match /avatars/{avatarId} {
         allow get, list: if isAdmin() || isMemberOf(groupId);
         allow create, update: if isAdmin() || isMemberOf(groupId);
         allow delete: if isAdmin();
       }
-
       match /messages/{msgId} {
           allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
           allow create: if (isAdmin() || (signedIn() && request.auth.uid == uid)) && messageShape(groupId);
           allow update: if isAdmin()
-            /* A receipt may only be added, and only one's own: the array keeps everything it
-               had, and the only new element allowed is the writer's own uid. */
             || (signedIn() && request.auth.uid == uid
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt', 'readBy'])
                 && (!('readBy' in request.resource.data)
@@ -386,8 +255,6 @@ service cloud.firestore {
             || (signedIn() && request.auth.uid == uid
                 && (resource.data.senderUid == request.auth.uid || resource.data.sender == 'admin'));
         }
-
-        // Deleted messages: the sender keeps a copy the admin can read, nobody else can.
         match /deleted/{msgId} {
           allow get, list: if isAdmin();
           allow create: if (signedIn() && request.auth.uid == uid && deletedShape())
@@ -396,14 +263,6 @@ service cloud.firestore {
           allow delete: if isAdmin();
         }
       }
-
-      /* ---------------- epochs ----------------
-         A group key that changes. Epoch 0 is the key the group was created with: its wrap
-         lives in the invite, and a message with no `epoch` field is epoch 0. Every join and
-         every removal writes a new epoch, with the new key wrapped once for the admin and
-         once per member. A member reads the epoch documents (to know what exists) and only
-         their own wrap; nobody can read another member's, so nobody can hand out an epoch
-         they were not given. */
       match /epochs/{n} {
         allow get, list: if isAdmin() || isMemberOf(groupId);
         allow create, update, delete: if isAdmin()
@@ -411,14 +270,9 @@ service cloud.firestore {
           && request.resource.data.n is int
           && request.resource.data.by == 'admin'
           && request.resource.data.keyWrapAdmin is string;
-
         match /keys/{uid} {
-          // your own wrap, and only while you are still in the group: a member who was
-          // removed keeps nothing after the epoch they left in
           allow get: if isAdmin() || (signedIn() && request.auth.uid == uid && isMemberOf(groupId));
           allow list: if isAdmin();
-          // the admin hands out a wrap, and a member may enrol itself with a key it already
-          // holds. Nobody else, and never an existing wrap.
           allow create: if (isAdmin()
               || (signedIn() && request.auth.uid == uid && isMemberOf(groupId) && !pendingMember(groupId)))
             && request.resource.data.keys().hasOnly(['wrap'])
@@ -427,8 +281,6 @@ service cloud.firestore {
           allow delete: if isAdmin();
         }
       }
-
-      // The group conversation. Every member of the group and the admin.
       match /messages/{msgId} {
         allow get, list: if isAdmin() || isMemberOf(groupId);
         allow create: if (isAdmin() || isMemberOf(groupId)) && messageShape(groupId);
@@ -449,8 +301,6 @@ service cloud.firestore {
         allow delete: if isAdmin()
           || (isMemberOf(groupId) && resource.data.senderUid == request.auth.uid);
       }
-
-      // Deleted group messages: only the admin keeps the record.
       match /deleted/{msgId} {
         allow get, list: if isAdmin();
         allow create: if (isMemberOf(groupId) && deletedShape())
@@ -459,27 +309,19 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
     }
-
-    /* ---------------- access codes ---------------- */
     match /invites/{codeId} {
-      // The document id is the hash of the code, so holding the code is what gets you here.
       allow get: if signedIn();
       allow list: if isAdmin();
       allow create: if isAdmin()
         && request.resource.data.keys().hasOnly(['v', 'groupId', 'adminGroupId', 'displayName', 'avatar', 'createdAt', 'expiresAt', 'codeSalt', 'codeIterations', 'keyWrapGroupUser', 'keyWrapGroupUserIv', 'keyWrapPrivateUser', 'keyWrapPrivateUserIv', 'keyWrapPrivateAdmin', 'memberPublicKeySpki', 'memberKeyWrapUser', 'memberKeyWrapUserIv'])
         && request.resource.data.v == 2
         && request.resource.data.groupId is string
-        // An account-only code carries no group, so it has no group key to wrap.
         && (request.resource.data.groupId == ''
             || request.resource.data.keyWrapGroupUser is string)
         && request.resource.data.keyWrapPrivateUser is string
         && request.resource.data.keyWrapPrivateAdmin is string
-        // Optional: where an account-only code's private thread lives. Old codes without it stay valid.
         && (!request.resource.data.keys().hasAny(['adminGroupId'])
             || request.resource.data.adminGroupId is string);
-      /* The member's own identity key lands here: the public half in clear, the private half
-         wrapped with the key that comes from this code. Only the account that claimed the
-         code may write them, and only those three fields. */
       allow update: if isAdmin()
         || (signedIn()
             && exists(inviteClaim(codeId))
@@ -488,8 +330,6 @@ service cloud.firestore {
             && request.resource.data.memberPublicKeySpki is string
             && request.resource.data.memberKeyWrapUser is string);
       allow delete: if isAdmin();
-
-      // A code is redeemed once, by one account, and the claim can never be changed.
       match /claim/{claimId} {
         allow get: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
         allow list: if isAdmin();
@@ -502,12 +342,6 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
     }
-
-
-    /* ---------------- group avatar claims ----------------
-       One avatar per member per group. The claim doc id is the avatar id, so a second
-       claim on the same avatar is a create on an existing doc and is refused by the rules,
-       which is what makes exclusivity a data rule and not a UI rule. */
     match /groups/{groupId}/avatars/{avatarId} {
       allow get, list: if signedIn();
       allow create: if signedIn()
@@ -517,29 +351,14 @@ service cloud.firestore {
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
-
-
-    /* ---------------- former members ----------------
-       Written when the admin removes a member. It carries only the display name the admin
-       had set and when the removal happened, so old messages can still be labelled.
-       Messages are never deleted with the member. */
     match /groups/{groupId}/former/{uid} {
       allow get, list: if isAdmin() || (signedIn()
         && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)));
       allow create, update, delete: if isAdmin();
     }
-
-    /* ---------------- threads ----------------
-       The private chat between the admin and one person, standing on its own. The document id is
-       the person's uid, so "may I read this" is a comparison and not a lookup, and there is no
-       group anywhere in the path or in the document. A group can be created, renamed or deleted
-       without touching a thread, and a person needs no membership to have one. */
     match /threads/{tid} {
       allow get: if isAdmin() || (signedIn() && request.auth.uid == tid);
       allow list: if isAdmin();
-      /* The person creates their own thread when they redeem a code; the admin may create it too.
-         A group field is refused outright: that reference is exactly what used to tie an account
-         to a group's life. */
       allow create: if (signedIn() && request.auth.uid == tid
             && request.resource.data.keys().hasOnly(['v', 'kind', 'memberUid', 'memberName', 'avatar', 'codeId', 'createdAt', 'lastMessageAt', 'adminDisplayName'])
             && request.resource.data.v == 2
@@ -554,16 +373,12 @@ service cloud.firestore {
             && request.resource.data.memberUid == tid
             && request.resource.data.codeId is string
             && !request.resource.data.keys().hasAny(['groupId', 'adminGroupId', 'privateGroupId']));
-      /* The person may also drop a typing marker on their own thread: one epoch-millisecond
-         integer, read by the admin (who already reads this document) and by nobody else. It is
-         never trusted as a state, only as "this was true within the last few seconds". */
       allow update: if isAdmin()
         || (signedIn() && request.auth.uid == tid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberName', 'avatar', 'lastMessageAt', 'typingAt'])
             && (!('typingAt' in request.resource.data) || (request.resource.data.typingAt is int && request.resource.data.typingAt >= 0))
             && !request.resource.data.keys().hasAny(['groupId', 'adminGroupId', 'privateGroupId']));
       allow delete: if isAdmin();
-
       match /messages/{msgId} {
         allow get, list: if isAdmin() || (signedIn() && request.auth.uid == tid);
         allow create: if (isAdmin() || (signedIn() && request.auth.uid == tid)) && threadMessageShape(tid);
@@ -584,8 +399,6 @@ service cloud.firestore {
         allow delete: if isAdmin()
           || (signedIn() && request.auth.uid == tid && resource.data.senderUid == request.auth.uid);
       }
-
-      // Deleted messages: the sender keeps a copy the admin can read, nobody else can.
       match /deleted/{msgId} {
         allow get, list: if isAdmin();
         allow create: if (signedIn() && request.auth.uid == tid && deletedShape())
@@ -594,8 +407,6 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
     }
-
-    /* ---------------- everything else is closed ---------------- */
     match /{document=**} {
       allow read, write: if false;
     }
