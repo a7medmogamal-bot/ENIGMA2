@@ -554,9 +554,13 @@ service cloud.firestore {
             && request.resource.data.memberUid == tid
             && request.resource.data.codeId is string
             && !request.resource.data.keys().hasAny(['groupId', 'adminGroupId', 'privateGroupId']));
+      /* The person may also drop a typing marker on their own thread: one epoch-millisecond
+         integer, read by the admin (who already reads this document) and by nobody else. It is
+         never trusted as a state, only as "this was true within the last few seconds". */
       allow update: if isAdmin()
         || (signedIn() && request.auth.uid == tid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberName', 'avatar', 'lastMessageAt'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberName', 'avatar', 'lastMessageAt', 'typingAt'])
+            && (!('typingAt' in request.resource.data) || (request.resource.data.typingAt is int && request.resource.data.typingAt >= 0))
             && !request.resource.data.keys().hasAny(['groupId', 'adminGroupId', 'privateGroupId']));
       allow delete: if isAdmin();
 
